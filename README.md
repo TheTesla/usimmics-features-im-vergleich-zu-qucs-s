@@ -28,6 +28,10 @@ ist weder Code noch anderes Material daraus enthalten.
    in vorhandenen Filtern, unabhängig von den anderen Patches.
 6. **Neue Filter**: Legendre, inverser Tschebyscheff, Diplexer, Triplexer und
    Bandpässe mit gekoppelten LC-Resonatoren.
+7. **Beliebige Leitungsquerschnitte**: neues Programm, das ein oder zwei Leiter mit
+   frei zusammengesetztem Querschnitt berechnet (Randelementmethode).
+8. **Messgerätesteuerung**: neues Programm für SCPI-Befehle über Netzwerk oder
+   serielle Schnittstelle, mit Wiederholung, Skripten und Speichern als Datensatz.
 
 `patches/qucsator_rf/` enthält eine Korrektur für das Submodul qucsator_rf: Der
 Verdrillungswinkel von `TWIST` wird in Grad statt in Radiant eingesetzt.
@@ -41,6 +45,10 @@ Verdrillungswinkel von `TWIST` wird in Grad statt in Radiant eingesetzt.
 ![Bauteilrechner](docs/images/component_designer.png)
 
 ![Filtersynthese](docs/images/filter_triplexer.png)
+
+![Leitungsquerschnitt](docs/images/cross_section.png)
+
+![Messgerätesteuerung](docs/images/instrument_control.png)
 
 ### Anwenden
 
@@ -56,6 +64,10 @@ git -C qucsator_rf am /pfad/zu/patches/qucsator_rf/*.patch
 
 `--keep-cr` ist nötig, weil eine geänderte Datei in Qucs-S CRLF-Zeilenenden hat.
 
+Für die serielle Schnittstelle in Patch 8 wird zusätzlich das Qt-Modul SerialPort
+gebraucht (Debian/Ubuntu: `qt6-serialport-dev`). Ohne das Modul baut das Programm
+trotzdem und unterstützt dann nur das Netzwerk.
+
 ### Testen
 
 ```sh
@@ -65,7 +77,9 @@ ninja -C build
 ```
 
 Getestet unter Linux mit Qt 6.4.2. Noch offen: Windows, macOS und die
-Übersetzungen der neuen Texte.
+Übersetzungen der neuen Texte. Die Messgerätesteuerung wurde nur mit einem
+nachgebildeten Gerät getestet, nicht mit echten Messgeräten. Die Schaltungen der
+Filtersynthese wurden mit qucsator_rf simuliert, nicht mit ngspice.
 
 ## Lizenz
 

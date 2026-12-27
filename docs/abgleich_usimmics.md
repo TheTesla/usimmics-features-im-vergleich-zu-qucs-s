@@ -29,6 +29,33 @@ dasselbe Auge.
 - Die gekoppelten Koplanarleitungen vernachlässigen die Metalldicke. Mit Metall auf der
   Unterseite fehlen deren Leiterverluste.
 
+## Leitungsquerschnitte
+
+Mikrostreifenleitung mit abgeschrägten Kanten: W = 0,93 mm unten und 0,87 mm oben,
+t = 35 um, H = 0,5 mm, er = 4,5, tan(d) = 0,02, 1 GHz
+
+| | hier | uSimmics | unabhängige Rechnung |
+|---|---|---|---|
+| Wellenwiderstand | 49,72 Ohm | 49,95 Ohm | |
+| er_eff | 3,353 | 3,374 | |
+| Leiterverluste | 0,98 dB/m | 1,22 dB/m | 0,98 dB/m (Regel der inkrementellen Induktivität) |
+| dielektrische Verluste | 2,97 dB/m | 2,87 dB/m | |
+
+Die Regel der inkrementellen Induktivität wurde mit demselben Feldlöser ausgewertet; sie
+prüft also die Verlustrechnung, nicht den Feldlöser selbst. Dieser stimmt bei
+Koaxialkabel, exzentrischem Koaxialkabel, Zweidrahtleitung und gekoppelter
+Streifenleitung auf 0,1 % mit den exakten Lösungen überein, bei einem Draht über einer
+Massefläche auf 0,5 %. uSimmics hat ein begrenztes Rechengebiet und warnt bei
+diesem Beispiel vor Ungenauigkeit durch den Rand.
+
+Grenzen: höchstens zwei Signalleiter, Näherung für Quasi-TEM-Wellen. Sehr dünne Spalte
+(etwa 0,5 um neben 10 mm breiten Flächen) werden als zu komplex abgelehnt.
+
+## Messgerätesteuerung
+
+Kein Abgleich mit uSimmics, weil kein Messgerät zur Verfügung stand. Geprüft wurde gegen
+ein nachgebildetes Gerät über TCP und über ein Pseudo-Terminal.
+
 ## Bauteilrechner
 
 | Bauteil | hier | uSimmics | unabhängige Rechnung |

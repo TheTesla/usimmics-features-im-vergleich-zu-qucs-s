@@ -1,7 +1,7 @@
 From 0d410a101b4c93e0c775aaae2e4902f47a2435b2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 27 Dec 2026 18:23:26 +0000
-Subject: [PATCH 2/6] Transcalc: add twisted pair transmission line
+Subject: [PATCH 2/8] Transcalc: add twisted pair transmission line
 
 Add analysis and synthesis of twisted pair cables to the transmission line
 calculator. The quasi-static model by P. Lefferson (1971) yields effective

@@ -1,7 +1,7 @@
 From e7f89274f7b46d0b1a5f18b086f891f4feccb8ad Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 27 Dec 2026 19:39:44 +0000
-Subject: [PATCH 3/6] Transcalc: add slotline and more coupled lines
+Subject: [PATCH 3/8] Transcalc: add slotline and more coupled lines
 
 - slotline, full-wave analysis with Galerkin's method in spectral domain
 - coupled stripline according to Cohn

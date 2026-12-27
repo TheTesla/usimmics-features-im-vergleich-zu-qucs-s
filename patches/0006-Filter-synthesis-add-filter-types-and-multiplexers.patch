@@ -1,7 +1,7 @@
 From 86cd23035d9ddcba106ae54f704c61a2995af86d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 27 Dec 2026 20:10:43 +0000
-Subject: [PATCH 6/6] Filter synthesis: add filter types and multiplexers
+Subject: [PATCH 6/8] Filter synthesis: add filter types and multiplexers
 
 - Legendre (optimum) filters for all realizations
 - Inverse Chebyshev filters as LC ladder

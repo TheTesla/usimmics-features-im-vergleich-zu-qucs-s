@@ -1,0 +1,2142 @@
+From 3736c8ba02303b09f428cfb70d5838ea304e7263 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 20:32:14 +0000
+Subject: [PATCH 7/8] Add calculation of line cross sections
+
+New tool for transmission lines with one or two signal conductors and any
+cross section consisting of trapezoids and ellipses. Impedance, effective
+permittivity, losses, capacitance and inductance are calculated with the
+boundary element method.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ CMakeLists.txt                         |   1 +
+ qucs-crosssection/CMakeLists.txt       | 180 +++++++
+ qucs-crosssection/bitmaps/big.qucs.xpm | 225 +++++++++
+ qucs-crosssection/fieldsolver.cpp      | 583 ++++++++++++++++++++++
+ qucs-crosssection/fieldsolver.h        | 104 ++++
+ qucs-crosssection/main.cpp             | 109 +++++
+ qucs-crosssection/qucscrosssection.cpp | 652 +++++++++++++++++++++++++
+ qucs-crosssection/qucscrosssection.h   | 112 +++++
+ qucs-crosssection/qucscrosssection.qrc |   5 +
+ qucs/qucs.h                            |   3 +-
+ qucs/qucs_actions.cpp                  |   8 +
+ qucs/qucs_init.cpp                     |  12 +
+ 12 files changed, 1993 insertions(+), 1 deletion(-)
+ create mode 100644 qucs-crosssection/CMakeLists.txt
+ create mode 100644 qucs-crosssection/bitmaps/big.qucs.xpm
+ create mode 100644 qucs-crosssection/fieldsolver.cpp
+ create mode 100644 qucs-crosssection/fieldsolver.h
+ create mode 100644 qucs-crosssection/main.cpp
+ create mode 100644 qucs-crosssection/qucscrosssection.cpp
+ create mode 100644 qucs-crosssection/qucscrosssection.h
+ create mode 100644 qucs-crosssection/qucscrosssection.qrc
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 61e8e868a9c28a81306f291fd2f8b8b4f05a7b39..b0957fc46defc4e557d211680c95a674365ca970 100755
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -58,6 +58,7 @@ add_subdirectory( qucs )
+ add_subdirectory( qucs-activefilter )
+ add_subdirectory( qucs-attenuator )
+ add_subdirectory( qucs-compdesign )
++add_subdirectory( qucs-crosssection )
+ #add_subdirectory( qucs-doc )
+ add_subdirectory( qucs-filter )
+ add_subdirectory( library )
+diff --git a/qucs-crosssection/CMakeLists.txt b/qucs-crosssection/CMakeLists.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0321e956bc64375c403daaf752913d8fa5c19b21
+--- /dev/null
++++ b/qucs-crosssection/CMakeLists.txt
+@@ -0,0 +1,180 @@
++PROJECT(qucscrosssection CXX C)
++CMAKE_MINIMUM_REQUIRED(VERSION 3.10)
++cmake_policy(VERSION 3.10)
++
++SET(QUCS_NAME "qucs-s")
++
++# use top VERSION file
++file (STRINGS ${PROJECT_SOURCE_DIR}/../VERSION QUCS_VERSION)
++
++if(DEFINED CI_VERSION)
++    set(PROJECT_VERSION "${CI_VERSION}")
++else()
++    set(PROJECT_VERSION "${QUCS_VERSION}")
++endif()
++
++message(STATUS "Configuring ${PROJECT_NAME} (GUI): VERSION ${PROJECT_VERSION}")
++
++set(PROJECT_VENDOR "Qucs team. This program is licensed under the GNU GPL")
++set(PROJECT_COPYRIGHT_YEAR "2026")
++set(PROJECT_DOMAIN_FIRST "qucs")
++set(PROJECT_DOMAIN_SECOND "org")
++
++
++add_compile_definitions(HAVE_CONFIG_H)
++SET(CMAKE_POSITION_INDEPENDENT_CODE ON)
++
++# configure the header config.h
++CONFIGURE_FILE (
++    "${PROJECT_SOURCE_DIR}/../config.h.cmake"
++    "${PROJECT_BINARY_DIR}/config.h"
++)
++
++INCLUDE_DIRECTORIES("${PROJECT_BINARY_DIR}")
++
++find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
++include_directories(
++      ${Qt6Core_INCLUDE_DIRS}
++      ${Qt6Gui_INCLUDE_DIRS}
++      ${Qt6Widgets_INCLUDE_DIRS}
++      )
++
++set(QT_VERSION ${Qt6Core_VERSION})
++
++if (${QT_VERSION} VERSION_LESS "6.7.0")
++    set(CMAKE_CXX_STANDARD 17)
++else()
++    set(CMAKE_CXX_STANDARD 20)
++endif()
++set(CMAKE_CXX_STANDARD_REQUIRED ON)
++set(CMAKE_CXX_EXTENSIONS OFF)
++
++if (CMAKE_BUILD_TYPE STREQUAL "Debug")
++    if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
++        add_compile_definitions(_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS)
++        add_compile_options(/permissive- /Zc:__cplusplus /Zc:preprocessor /MP /Od /vmg)
++        add_compile_options(/wd4244 /wd4267 /wd4312)
++    else()
++        add_compile_options(-Wall -Wextra -O0 -g)
++        if (CMAKE_CXX_COMPILER_ID MATCHES "^AppleClang$|^Clang$")
++            add_compile_options(-Wno-ignored-attributes)
++        endif()
++    endif()
++elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
++    if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
++        add_compile_definitions(_CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS)
++        string(REGEX REPLACE "/W1" "/w" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
++        add_compile_options(/permissive- /Zc:__cplusplus /Zc:preprocessor /MP /vmg)
++        add_link_options(/OPT:REF /OPT:ICF)
++    else()
++        add_compile_options(-w)
++    endif()
++endif()
++
++ADD_DEFINITIONS(${QT_DEFINITIONS})
++
++#ADD_SUBDIRECTORY( bitmaps ) -> added as resources
++
++SET( crosssection_sources fieldsolver.cpp main.cpp qucscrosssection.cpp )
++
++SET( crosssection_moc_headers qucscrosssection.h )
++
++SET(RESOURCES qucscrosssection.qrc)
++
++QT6_WRAP_CPP( crosssection_moc_sources ${crosssection_moc_headers} )
++QT6_ADD_RESOURCES(RESOURCES_SRCS ${RESOURCES})
++
++IF(APPLE)
++  # set information on Info.plist file
++	SET(MACOSX_BUNDLE_INFO_STRING "${PROJECT_NAME} ${PROJECT_VERSION}")
++  SET(MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_NAME} ${PROJECT_VERSION}")
++  SET(MACOSX_BUNDLE_LONG_VERSION_STRING "${PROJECT_NAME} ${PROJECT_VERSION}")
++  SET(MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
++  SET(MACOSX_BUNDLE_COPYRIGHT "${PROJECT_COPYRIGHT_YEAR} ${PROJECT_VENDOR}")
++  SET(MACOSX_BUNDLE_GUI_IDENTIFIER "${PROJECT_DOMAIN_SECOND}.${PROJECT_DOMAIN_FIRST}")
++  SET(MACOSX_BUNDLE_BUNDLE_NAME "${PROJECT_NAME}")
++  SET(MACOSX_BUNDLE_ICON_FILE qucs.icns)
++
++  # set where in the bundle to put the icns file
++  SET_SOURCE_FILES_PROPERTIES(${CMAKE_CURRENT_SOURCE_DIR}/../qucs/bitmaps/qucs.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
++  # include the icns file in the target
++  SET(crosssection_sources ${crosssection_sources} ${CMAKE_CURRENT_SOURCE_DIR}/../qucs/bitmaps/qucs.icns)
++
++ENDIF(APPLE)
++
++ADD_EXECUTABLE( ${QUCS_NAME}crosssection MACOSX_BUNDLE WIN32
++  ${crosssection_sources}
++  ${crosssection_moc_sources}
++  ${RESOURCES_SRCS} )
++
++TARGET_LINK_LIBRARIES( ${QUCS_NAME}crosssection Qt6::Core Qt6::Gui Qt6::Widgets )
++SET_TARGET_PROPERTIES(${QUCS_NAME}crosssection PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
++#INSTALL (TARGETS ${QUCS_NAME}crosssection DESTINATION bin)
++#
++# Prepare the installation
++#
++SET(plugin_dest_dir bin)
++SET(qtconf_dest_dir bin)
++SET(APPS "${CMAKE_INSTALL_PREFIX}/bin/${QUCS_NAME}crosssection")
++IF(APPLE)
++  SET(plugin_dest_dir ${QUCS_NAME}crosssection.app/Contents/MacOS)
++  SET(qtconf_dest_dir ${QUCS_NAME}crosssection.app/Contents/Resources)
++  SET(APPS "${CMAKE_INSTALL_PREFIX}/bin/${QUCS_NAME}crosssection.app")
++ENDIF(APPLE)
++
++IF(WIN32)
++  SET(APPS "${CMAKE_INSTALL_PREFIX}/bin/${QUCS_NAME}crosssection.exe")
++ENDIF(WIN32)
++
++#
++# Install the Qucs application, on Apple, the bundle is
++# installed as on other platforms it'll go into the bin directory.
++#
++INSTALL(TARGETS ${QUCS_NAME}crosssection
++    BUNDLE DESTINATION bin COMPONENT Runtime
++    RUNTIME DESTINATION bin COMPONENT Runtime
++    )
++
++
++#
++# Install needed Qt plugins by copying directories from the qt installation
++# One can cull what gets copied by using 'REGEX "..." EXCLUDE'
++#
++IF(APPLE AND QT_PLUGINS_DIR)
++  INSTALL(DIRECTORY "${QT_PLUGINS_DIR}/imageformats" DESTINATION bin/${plugin_dest_dir}/plugins COMPONENT Runtime)
++ENDIF()
++#
++# install a qt.conf file
++# this inserts some cmake code into the install script to write the file
++#
++IF(APPLE)
++INSTALL(CODE "
++    file(WRITE \"\${CMAKE_INSTALL_PREFIX}/bin/${qtconf_dest_dir}/qt.conf\" \"\")
++    " COMPONENT Runtime)
++ENDIF()
++
++#--------------------------------------------------------------------------------
++# Use BundleUtilities to get all other dependencies for the application to work.
++# It takes a bundle or executable along with possible plugins and inspects it
++# for dependencies.  If they are not system dependencies, they are copied.
++
++# directories to look for dependencies
++IF(APPLE)
++  SET(DIRS ${QT_LIBRARY_DIRS})
++ENDIF()
++
++# Now the work of copying dependencies into the bundle/package
++# The quotes are escaped and variables to use at install time have their $ escaped
++# An alternative is the do a configure_file() on a script and use install(SCRIPT  ...).
++# Note that the image plugins depend on QtSvg and QtXml, and it got those copied
++# over.
++IF(APPLE)
++INSTALL(CODE "
++    file(GLOB_RECURSE QTPLUGINS
++      \"\${CMAKE_INSTALL_PREFIX}/bin/${plugin_dest_dir}/plugins/*${CMAKE_SHARED_LIBRARY_SUFFIX}\")
++    include(BundleUtilities)
++    fixup_bundle(\"${APPS}\" \"\${QTPLUGINS}\" \"${DIRS}\")
++    " COMPONENT Runtime)
++ENDIF()
++
++
+diff --git a/qucs-crosssection/bitmaps/big.qucs.xpm b/qucs-crosssection/bitmaps/big.qucs.xpm
+new file mode 100644
+index 0000000000000000000000000000000000000000..b69901cf5ff298c7115f5708c9bc897f623aa698
+--- /dev/null
++++ b/qucs-crosssection/bitmaps/big.qucs.xpm
+@@ -0,0 +1,225 @@
++/* XPM */
++static char *big_qucs_xpm[] = {
++"32 32 190 2",
++"  	c None",
++". 	c #BCA2BC",
++"+ 	c #B4B2D4",
++"@ 	c #BC96BC",
++"# 	c #7C6E9C",
++"$ 	c #ACB2CC",
++"% 	c #9C869C",
++"& 	c #BCA2CC",
++"* 	c #CCC6E4",
++"= 	c #140A1C",
++"- 	c #140A14",
++"; 	c #0C0A14",
++"> 	c #5C5A64",
++", 	c #ACB6C4",
++"' 	c #CCC6D4",
++") 	c #0C0614",
++"! 	c #0C0A1C",
++"~ 	c #1C121C",
++"{ 	c #1C1224",
++"] 	c #0C060C",
++"^ 	c #1C0A1C",
++"/ 	c #2C2234",
++"( 	c #0C0A24",
++"_ 	c #140A24",
++": 	c #1C0E2C",
++"< 	c #240E24",
++"[ 	c #3C323C",
++"} 	c #B49EC4",
++"| 	c #AC9ECC",
++"1 	c #CCCEE4",
++"2 	c #84768C",
++"3 	c #140E24",
++"4 	c #241634",
++"5 	c #4C324C",
++"6 	c #341A3C",
++"7 	c #645E7C",
++"8 	c #8472AC",
++"9 	c #9486BC",
++"0 	c #D4D6EC",
++"a 	c #4C4664",
++"b 	c #443A64",
++"c 	c #DCEAF4",
++"d 	c #CCBADC",
++"e 	c #1C1634",
++"f 	c #342644",
++"g 	c #7C628C",
++"h 	c #6C567C",
++"i 	c #4C3654",
++"j 	c #2C1634",
++"k 	c #1C0E24",
++"l 	c #645A7C",
++"m 	c #8C7AB4",
++"n 	c #9C92C4",
++"o 	c #D4DEF4",
++"p 	c #ACAECC",
++"q 	c #544A6C",
++"r 	c #A4A2C4",
++"s 	c #E4EEF4",
++"t 	c #CCCAE4",
++"u 	c #DCD2E4",
++"v 	c #540E1C",
++"w 	c #840E14",
++"x 	c #440E1C",
++"y 	c #24264C",
++"z 	c #44365C",
++"A 	c #ACAAC4",
++"B 	c #C4C6DC",
++"C 	c #8C7AAC",
++"D 	c #5C426C",
++"E 	c #3C2A44",
++"F 	c #2C162C",
++"G 	c #A49EB4",
++"H 	c #9492AC",
++"I 	c #8C82A4",
++"J 	c #340E1C",
++"K 	c #7C0E14",
++"L 	c #14122C",
++"M 	c #3C3A64",
++"N 	c #3C3E74",
++"O 	c #ACA6CC",
++"P 	c #D4DEEC",
++"Q 	c #BCB2DC",
++"R 	c #846694",
++"S 	c #5C3E64",
++"T 	c #2C1E3C",
++"U 	c #341E34",
++"V 	c #C4C2CC",
++"W 	c #ECEAEC",
++"X 	c #2C2A4C",
++"Y 	c #242254",
++"Z 	c #1C1A4C",
++"` 	c #7466A4",
++" .	c #BCBADC",
++"..	c #CCDEEC",
++"+.	c #745A84",
++"@.	c #24162C",
++"#.	c #3C2A3C",
++"$.	c #241E2C",
++"%.	c #1C1E4C",
++"&.	c #242654",
++"*.	c #142E64",
++"=.	c #1C326C",
++"-.	c #1C265C",
++";.	c #34366C",
++">.	c #8476AC",
++",.	c #CCD2EC",
++"'.	c #C4CAE4",
++").	c #4C4254",
++"!.	c #44325C",
++"~.	c #4C2E54",
++"{.	c #141234",
++"].	c #142654",
++"^.	c #144274",
++"/.	c #1C3E74",
++"(.	c #1C2254",
++"_.	c #1C1E54",
++":.	c #4C4A7C",
++"<.	c #A492C4",
++"[.	c #6C6A7C",
++"}.	c #64628C",
++"|.	c #847A8C",
++"1.	c #644A74",
++"2.	c #14224C",
++"3.	c #1C3674",
++"4.	c #14427C",
++"5.	c #143E7C",
++"6.	c #1C3A7C",
++"7.	c #2C2644",
++"8.	c #D4E2F4",
++"9.	c #B4AACC",
++"0.	c #8C7AA4",
++"a.	c #140E2C",
++"b.	c #141634",
++"c.	c #14366C",
++"d.	c #1C427C",
++"e.	c #1C3E7C",
++"f.	c #141E44",
++"g.	c #C4CEEC",
++"h.	c #DCE6EC",
++"i.	c #C4C6C4",
++"j.	c #6C5E74",
++"k.	c #445274",
++"l.	c #A4B6DC",
++"m.	c #2C528C",
++"n.	c #6472AC",
++"o.	c #14163C",
++"p.	c #4C4684",
++"q.	c #BCB6DC",
++"r.	c #D4CEDC",
++"s.	c #9C9EA4",
++"t.	c #B4C2DC",
++"u.	c #2C365C",
++"v.	c #5C6A94",
++"w.	c #8CA2CC",
++"x.	c #BCBEE4",
++"y.	c #8C86AC",
++"z.	c #1C2A64",
++"A.	c #74769C",
++"B.	c #CCCADC",
++"C.	c #C4CEE4",
++"D.	c #A49EBC",
++"E.	c #1C162C",
++"F.	c #8C8AB4",
++"G.	c #445A8C",
++"H.	c #A49EC4",
++"I.	c #B4BAD4",
++"J.	c #B4B2DC",
++"K.	c #CCCEEC",
++"L.	c #CCDAF4",
++"M.	c #BCC6E4",
++"N.	c #746A8C",
++"O.	c #949AB4",
++"P.	c #9C8EB4",
++"Q.	c #544E74",
++"R.	c #342E4C",
++"S.	c #242A54",
++"T.	c #6C7AA4",
++"U.	c #4C5E94",
++"V.	c #7486B4",
++"W.	c #9CAAD4",
++"X.	c #C4D2EC",
++"Y.	c #D4E2EC",
++"Z.	c #DCEEF4",
++"`.	c #D4DAEC",
++" +	c #C4C6E4",
++".+	c #B4AED4",
++"++	c #7C7AA4",
++"@+	c #9496B4",
++"#+	c #9492B4",
++"$+	c #8C92AC",
++"                                                                ",
++"                                                                ",
++"                                        . +                     ",
++"                                      @ # $                     ",
++"                                  % & * $                       ",
++"                        = - ; = = - > , '                       ",
++"                    = ; ; = ) = ! ) = !                         ",
++"                  ~ ; ) ) ; = ! = ! = {                         ",
++"                = ; ] ) ; ) ) = ! = = ^ /                       ",
++"              = ; ) ! ) = ! ( ! ! _ : < _ [   } | 1 2           ",
++"            3 = ) ! ) ( ( ( ( _ 3 4 5 6 { = 7 8 9 0 a b 0 c d   ",
++"            = ( = = ( = ! _ ! e f g h i j k l m n o p q r s t u ",
++"          3 _ v w x ) _ ( _ y z A B C D E j F n       r C G H I ",
++"          _ J w K < _ _ L M b N O P Q R S T E U           V V W ",
++"          _ _ x ^ _ 3 X M Y Z X `  ...| +.@.T #.                ",
++"          $.= _ _ L %.&.*.=.-.Z ;.>.,.'.).!.~.                  ",
++"          = ! = 3 {.].^././.*.(._.:.<.[.}.|.1.                  ",
++"          > = ! ( L 2.3.4.5.6.*._.Y 7.}.8.9.                    ",
++"        0.@.M 3 = a.b.].c.d.e.3.f.a.&.8 g.h.                    ",
++"      i.j.k.l.b ; ( 3 f.*.4.m.n.o.Z %.p.q.                      ",
++"    r.s.t.l.    = ! 3 u.v.w.x.y.*.z._.A.                        ",
++"  B.C.D.t.        ! E.x.Q 9.+ F.6.G.                            ",
++"  H.I.I.            ! J. .K...'.                                ",
++"r.J.A                 L.M.D.N.O.                                ",
++"P.9.                  Q.R.%.S.T.                                ",
++"                      N U.V.W.X.                                ",
++"                      M.X.Y.c c                                 ",
++"                      c Z.c `. +                                ",
++"                      B .+n ++@+                                ",
++"                      #+$+p A                                   ",
++"                                                                ",
++"                                                                "};
+diff --git a/qucs-crosssection/fieldsolver.cpp b/qucs-crosssection/fieldsolver.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0c67a9cfddd66cdf17cdac111a305238a9c30e7
+--- /dev/null
++++ b/qucs-crosssection/fieldsolver.cpp
+@@ -0,0 +1,583 @@
++/*
++ * fieldsolver.cpp - electrostatic field solver for line cross sections
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#include "fieldsolver.h"
++
++#include <algorithm>
++#include <cmath>
++#include <complex>
++#include <map>
++
++static const double PI  = 3.14159265358979323846;
++static const double C0  = 299792458.0;
++static const double MU0 = 4e-7 * PI;
++static const double E0  = 1.0 / (MU0 * C0 * C0);
++
++static const int MaxPanels = 1500;
++
++void FieldSolver::createPolygons() {
++  polygons.clear();
++  for (const Shape& s : shapes) {
++    std::vector<Point> p;
++    if (s.ellipse) {
++      // Increase the size a bit to get the same area.
++      const int n    = 64;
++      const double k = 0.5 * sqrt(2.0 * PI / n / sin(2.0 * PI / n));
++      for (int i = 0; i < n; i++) {
++        const double angle = 2.0 * PI * (i + 0.5) / n;
++        p.push_back({s.x + k * s.bottom * cos(angle),
++                     s.y + 0.5 * s.height + k * s.height * sin(angle)});
++      }
++    } else {
++      p.push_back({s.x - 0.5 * s.bottom, s.y});
++      if (s.bottom > 0.0) {
++        p.push_back({s.x + 0.5 * s.bottom, s.y});
++      }
++      p.push_back({s.x + 0.5 * s.top, s.y + s.height});
++      if (s.top > 0.0) {
++        p.push_back({s.x - 0.5 * s.top, s.y + s.height});
++      }
++    }
++    polygons.push_back(p);
++  }
++}
++
++// Returns the uppermost shape at this position or -1.
++int FieldSolver::shapeAt(Point p) const {
++  for (int i = static_cast<int>(polygons.size()) - 1; i >= 0; i--) {
++    const std::vector<Point>& q = polygons[i];
++    bool inside                 = false;
++    for (size_t k = 0, m = q.size() - 1; k < q.size(); m = k++) {
++      if ((q[k].y > p.y) != (q[m].y > p.y) &&
++          p.x <
++              (q[m].x - q[k].x) * (p.y - q[k].y) / (q[m].y - q[k].y) + q[k].x) {
++        inside = !inside;
++      }
++    }
++    if (inside) {
++      return i;
++    }
++  }
++  return -1;
++}
++
++// Returns the number of the conductor or -1.
++int FieldSolver::conductorOf(int shape) const {
++  if (shape < 0) {
++    return -1;
++  }
++  switch (shapes[shape].material) {
++  case Dielectric:
++    break;
++  case Ground:
++    return 0;
++  case Signal1:
++    return 1;
++  case Signal2:
++    return 2;
++  }
++  return -1;
++}
++
++// Creates all boundaries, they don't intersect each other afterwards.
++FieldSolver::Error FieldSolver::createSegments() {
++  segments.clear();
++  std::vector<std::pair<Point, Point>> edges;
++  double size = 0.0;
++  for (const std::vector<Point>& p : polygons) {
++    for (size_t k = 0, m = p.size() - 1; k < p.size(); m = k++) {
++      edges.push_back({p[m], p[k]});
++      size = std::max(
++          size, hypot(p[k].x - polygons[0][0].x, p[k].y - polygons[0][0].y));
++    }
++  }
++  const double tolerance = 1e-8 * size;
++
++  std::map<std::vector<long long>, bool> known;
++  for (const auto& e : edges) {
++    const Point a       = e.first;
++    const double dx     = e.second.x - a.x;
++    const double dy     = e.second.y - a.y;
++    const double length = hypot(dx, dy);
++    if (length < tolerance) {
++      continue;
++    }
++
++    // positions where other edges touch this one
++    std::vector<double> cuts = {0.0, 1.0};
++    for (const auto& f : edges) {
++      for (const Point& q : {f.first, f.second}) {
++        const double t =
++            ((q.x - a.x) * dx + (q.y - a.y) * dy) / length / length;
++        const double distance = ((q.x - a.x) * dy - (q.y - a.y) * dx) / length;
++        if (t > 0.0 && t < 1.0 && fabs(distance) < tolerance) {
++          cuts.push_back(t);
++        }
++      }
++      const double ex  = f.second.x - f.first.x;
++      const double ey  = f.second.y - f.first.y;
++      const double det = dx * ey - dy * ex;
++      if (fabs(det) > 1e-12 * length * hypot(ex, ey)) {
++        const double qx = f.first.x - a.x;
++        const double qy = f.first.y - a.y;
++        const double t  = (qx * ey - qy * ex) / det;
++        const double u  = (qx * dy - qy * dx) / det;
++        if (t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0) {
++          cuts.push_back(t);
++        }
++      }
++    }
++    std::sort(cuts.begin(), cuts.end());
++
++    double last = 0.0;
++    for (double t : cuts) {
++      if ((t - last) * length < 3.0 * tolerance) {
++        continue;
++      }
++      Segment s;
++      s.a                = {a.x + last * dx, a.y + last * dy};
++      s.b                = {a.x + t * dx, a.y + t * dy};
++      last               = t;
++      const Point middle = {0.5 * (s.a.x + s.b.x), 0.5 * (s.a.y + s.b.y)};
++
++      // coincident edges are used once only
++      const double grid                = 4.0 * tolerance;
++      const std::vector<long long> key = {llround(middle.x / grid),
++                                          llround(middle.y / grid)};
++      bool found                       = false;
++      for (long long i = -1; i <= 1; i++) {
++        for (long long k = -1; k <= 1; k++) {
++          found = found || known.count({key[0] + i, key[1] + k}) > 0;
++        }
++      }
++      if (found) {
++        continue;
++      }
++      known[key] = true;
++
++      const double nx = -dy / length * 2.0 * tolerance;
++      const double ny = dx / length * 2.0 * tolerance;
++      s.left          = shapeAt({middle.x + nx, middle.y + ny});
++      s.right         = shapeAt({middle.x - nx, middle.y - ny});
++
++      const int c1 = conductorOf(s.left);
++      const int c2 = conductorOf(s.right);
++      if (c1 >= 0 && c2 >= 0) {
++        if (c1 != c2) {
++          return ShortCircuit;
++        }
++        continue;
++      }
++      s.conductor = std::max(c1, c2);
++      if (s.conductor < 0) {
++        const Shape air = {Dielectric, false, 0, 0, 0, 0, 0, 1.0, 0.0};
++        const Shape& l  = s.left < 0 ? air : shapes[s.left];
++        const Shape& r  = s.right < 0 ? air : shapes[s.right];
++        if (l.er == r.er && l.tand == r.tand) {
++          continue;
++        }
++      }
++      segments.push_back(s);
++    }
++  }
++  findCorners(10.0 * tolerance);
++  for (Segment& s : segments) {
++    s.pa = s.conductor < 0 ? 0.0 : exponent(s.a, 10.0 * tolerance);
++    s.pb = s.conductor < 0 ? 0.0 : exponent(s.b, 10.0 * tolerance);
++  }
++  return NoError;
++}
++
++// Searches all points where the field may become infinite.
++void FieldSolver::findCorners(double tolerance) {
++  corners.clear();
++  cornerSizes.clear();
++  for (const Segment& s : segments) {
++    for (const Point& p : {s.a, s.b}) {
++      int count   = 0;
++      bool smooth = true;
++      double size = 1e300;
++      for (const Segment& q : segments) {
++        const bool first = hypot(q.a.x - p.x, q.a.y - p.y) < tolerance;
++        if (!first && hypot(q.b.x - p.x, q.b.y - p.y) >= tolerance) {
++          continue;
++        }
++        count++;
++        const double length = hypot(q.b.x - q.a.x, q.b.y - q.a.y);
++        size                = std::min(size, length);
++        const double angle  = ((q.b.x - q.a.x) * (s.b.x - s.a.x) +
++                              (q.b.y - q.a.y) * (s.b.y - s.a.y)) /
++                             length / hypot(s.b.x - s.a.x, s.b.y - s.a.y);
++        smooth = smooth && fabs(angle) > 0.97 && q.conductor == s.conductor;
++      }
++      if (smooth && count == 2) {
++        continue;
++      }
++      bool found = false;
++      for (const Point& q : corners) {
++        found = found || hypot(q.x - p.x, q.y - p.y) < tolerance;
++      }
++      if (!found) {
++        corners.push_back(p);
++        cornerSizes.push_back(size);
++      }
++    }
++  }
++}
++
++// At the edge of a conductor with the inner angle b, the charge density is
++// proportional to r^-p with p = 1 - pi / (2*pi - b). Returns p.
++double FieldSolver::exponent(Point p, double tolerance) const {
++  std::vector<Point> directions;
++  int conductor = -1;
++  for (const Segment& s : segments) {
++    const bool first = hypot(s.a.x - p.x, s.a.y - p.y) < tolerance;
++    if (s.conductor < 0 ||
++        (!first && hypot(s.b.x - p.x, s.b.y - p.y) >= tolerance)) {
++      continue;
++    }
++    const Point& q = first ? s.b : s.a;
++    const double d = hypot(q.x - p.x, q.y - p.y);
++    directions.push_back({(q.x - p.x) / d, (q.y - p.y) / d});
++    conductor = s.conductor;
++  }
++  if (directions.size() != 2) {
++    return 0.0;
++  }
++  const Point& u = directions[0];
++  const Point& v = directions[1];
++  const double angle =
++      acos(std::max(-1.0, std::min(1.0, u.x * v.x + u.y * v.y)));
++  const double step  = 3.0 * tolerance;
++  const Point inside = {p.x + step * (u.x + v.x), p.y + step * (u.y + v.y)};
++  if (angle > 0.9 * PI || conductorOf(shapeAt(inside)) != conductor) {
++    return 0.0; // smooth or an inner corner
++  }
++  return 1.0 - PI / (2.0 * PI - angle);
++}
++
++// Returns the ratio of the mean of the squared charge density and the square of
++// its mean between the distances r1 and r2 from an edge.
++static double squareFactor(double p, double r1, double r2) {
++  auto mean = [&](double e) {
++    return (pow(r2, 1.0 - e) - pow(r1, 1.0 - e)) / ((1.0 - e) * (r2 - r1));
++  };
++  return p > 0.0 ? mean(2.0 * p) / (mean(p) * mean(p)) : 1.0;
++}
++
++// Returns the distance between a point and a line.
++double FieldSolver::distance(Point p, Point a, Point b) {
++  const double dx = b.x - a.x;
++  const double dy = b.y - a.y;
++  const double t  = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
++  const double u  = std::min(1.0, std::max(0.0, t));
++  return hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
++}
++
++// Returns the distance between two lines that don't cross each other.
++double FieldSolver::gap(Point a, Point b, Point c, Point d) {
++  return std::min({distance(a, c, d), distance(b, c, d), distance(c, a, b),
++                   distance(d, a, b)});
++}
++
++// Divides a boundary until the parts are small compared to the distance to
++// corners and to other boundaries.
++bool FieldSolver::divide(const Segment& segment, Point a, Point b, int depth) {
++  const Point middle  = {0.5 * (a.x + b.x), 0.5 * (a.y + b.y)};
++  const double length = hypot(b.x - a.x, b.y - a.y);
++  bool fine           = depth > 1;
++  double smallest     = 0.0;
++  for (size_t i = 0; i < corners.size(); i++) {
++    const double d = hypot(corners[i].x - middle.x, corners[i].y - middle.y);
++    if (length < 5e-3 * cornerSizes[i] && d < length) {
++      smallest = length;
++    }
++    if (length > 0.6 * d) {
++      fine = false;
++    }
++  }
++  // The charges on both sides of the same conductor don't influence each other
++  // much. The factor must be above two for neighbors in one line.
++  const Point& e = segment.a;
++  const Point& f = segment.b;
++  for (const Segment& s : segments) {
++    if (!fine) {
++      break;
++    }
++    if (&s == &segment ||
++        (s.conductor >= 0 && s.conductor == segment.conductor)) {
++      continue;
++    }
++    const double near = 1e-6 * hypot(f.x - e.x, f.y - e.y);
++    if (gap(e, f, s.a, s.b) > near) {
++      const bool metal = s.conductor >= 0 || segment.conductor >= 0;
++      fine             = length < (metal ? 0.8 : 5.0) * gap(a, b, s.a, s.b);
++    } else {
++      fine = length < 2.5 * distance(middle, s.a, s.b);
++    }
++  }
++  if (fine || smallest > 0.0 || depth > 24) {
++    const double size =
++        hypot(segment.b.x - segment.a.x, segment.b.y - segment.a.y);
++    const double r = hypot(a.x - segment.a.x, a.y - segment.a.y) / size;
++    const double q = std::min(1.0, r + length / size);
++    panels.push_back({a, b, segment.conductor, segment.left, segment.right,
++                      r + q < 1.0
++                          ? squareFactor(segment.pa, r, q)
++                          : squareFactor(segment.pb, 1.0 - q, 1.0 - r)});
++    return panels.size() < MaxPanels;
++  }
++  return divide(segment, a, middle, depth + 1) &&
++         divide(segment, middle, b, depth + 1);
++}
++
++static double epsilon(double er, double, double) {
++  return er;
++}
++static std::complex<double> epsilon(double er, double tand,
++                                    std::complex<double>) {
++  return std::complex<double>(er, -er * tand);
++}
++
++/*
++ * Boundary element method, the unknowns are the total charges (free ones and
++ * the ones of the polarization) divided by the permittivity of free space:
++ *   C. Wei, R. F. Harrington, J. R. Mautz, T. K. Sarkar, "Multiconductor
++ *   Transmission Lines in Multilayered Dielectric Media", IEEE Transactions on
++ *   Microwave Theory and Techniques, vol. 32, no. 4, pp. 439-450, April 1984.
++ */
++template <typename T>
++bool FieldSolver::solve(bool air, std::vector<std::vector<T>>& charges,
++                        T (&capacitance)[2][2]) const {
++  std::vector<const Panel*> used;
++  for (const Panel& p : panels) {
++    if (!air || p.conductor >= 0) {
++      used.push_back(&p);
++    }
++  }
++  auto permittivity = [&](int shape) {
++    if (air || shape < 0) {
++      return T(1.0);
++    }
++    return epsilon(shapes[shape].er, shapes[shape].tand, T());
++  };
++
++  const int n          = static_cast<int>(used.size()) + 1;
++  const int excitation = static_cast<int>(charges.size());
++  const int columns    = n + excitation;
++  std::vector<T> m(static_cast<size_t>(n) * columns, T(0.0));
++
++  for (int i = 0; i < n - 1; i++) {
++    const Panel& p  = *used[i];
++    const double x  = 0.5 * (p.a.x + p.b.x);
++    const double y  = 0.5 * (p.a.y + p.b.y);
++    const double lp = hypot(p.b.x - p.a.x, p.b.y - p.a.y);
++    // normal vector points to the left
++    const double nx = -(p.b.y - p.a.y) / lp;
++    const double ny = (p.b.x - p.a.x) / lp;
++    const T left    = permittivity(p.left);
++    const T right   = permittivity(p.right);
++    T* row          = &m[static_cast<size_t>(i) * columns];
++    for (int k = 0; k < n - 1; k++) {
++      const Panel& q  = *used[k];
++      const double lq = hypot(q.b.x - q.a.x, q.b.y - q.a.y);
++      const double ux = (q.b.x - q.a.x) / lq;
++      const double uy = (q.b.y - q.a.y) / lq;
++      // coordinates of observation point relative to the source
++      const double u     = (x - q.a.x) * ux + (y - q.a.y) * uy;
++      const double v     = i == k ? 0.0 : -(x - q.a.x) * uy + (y - q.a.y) * ux;
++      const double t1    = -u;
++      const double t2    = lq - u;
++      const double r1    = log(t1 * t1 + v * v);
++      const double r2    = log(t2 * t2 + v * v);
++      const double angle = v == 0.0 ? 0.0 : atan(t2 / v) - atan(t1 / v);
++      if (p.conductor >= 0) {
++        row[k] = -(0.5 * (t2 * r2 - t1 * r1) - lq + v * angle) / (2.0 * PI);
++      } else if (i == k) {
++        row[k] = 0.5 * (left + right);
++      } else {
++        const double eu = -0.5 * (r2 - r1) / (2.0 * PI);
++        const double ev = angle / (2.0 * PI);
++        row[k]          = (left - right) *
++                 (eu * (ux * nx + uy * ny) + ev * (-uy * nx + ux * ny));
++      }
++    }
++    if (p.conductor >= 0) {
++      row[n - 1] = T(1.0); // reference potential
++      for (int e = 0; e < excitation; e++) {
++        row[n + e] = T(p.conductor == e + 1 ? 1.0 : 0.0);
++      }
++    }
++  }
++  // total charge must be zero
++  for (int k = 0; k < n - 1; k++) {
++    const Panel& q = *used[k];
++    m[static_cast<size_t>(n - 1) * columns + k] =
++        T(hypot(q.b.x - q.a.x, q.b.y - q.a.y));
++  }
++
++  // Gaussian elimination
++  for (int i = 0; i < n; i++) {
++    int pivot = i;
++    for (int k = i + 1; k < n; k++) {
++      if (std::abs(m[static_cast<size_t>(k) * columns + i]) >
++          std::abs(m[static_cast<size_t>(pivot) * columns + i])) {
++        pivot = k;
++      }
++    }
++    T* a = &m[static_cast<size_t>(i) * columns];
++    if (pivot != i) {
++      std::swap_ranges(a, a + columns,
++                       &m[static_cast<size_t>(pivot) * columns]);
++    }
++    if (std::abs(a[i]) == 0.0) {
++      return false;
++    }
++    const T inverse = 1.0 / a[i];
++    for (int k = i + 1; k < n; k++) {
++      T* b      = &m[static_cast<size_t>(k) * columns];
++      const T f = b[i] * inverse;
++      if (f != T(0.0)) {
++        for (int j = i + 1; j < columns; j++) {
++          b[j] -= f * a[j];
++        }
++      }
++    }
++  }
++  for (int e = 0; e < excitation; e++) {
++    std::vector<T> q(n);
++    for (int i = n - 1; i >= 0; i--) {
++      const T* a = &m[static_cast<size_t>(i) * columns];
++      T sum      = a[n + e];
++      for (int k = i + 1; k < n; k++) {
++        sum -= a[k] * q[k];
++      }
++      q[i] = sum / a[i];
++    }
++    // free charges
++    for (int i = 0; i < n - 1; i++) {
++      const Panel& p = *used[i];
++      if (p.conductor > 0 && p.conductor <= excitation) {
++        const int outside = conductorOf(p.left) >= 0 ? p.right : p.left;
++        capacitance[p.conductor - 1][e] += E0 * permittivity(outside) * q[i] *
++                                           hypot(p.b.x - p.a.x, p.b.y - p.a.y);
++      }
++    }
++    charges[e] = q;
++  }
++  return true;
++}
++
++FieldSolver::Error FieldSolver::calculate(double frequency,
++                                          double resistivity) {
++  bool used[3] = {false, false, false};
++  bool lossy   = false;
++  for (size_t i = 0; i < shapes.size(); i++) {
++    if (conductorOf(i) >= 0) {
++      used[conductorOf(i)] = true;
++    }
++    lossy = lossy || (shapes[i].material == Dielectric && shapes[i].tand > 0.0);
++  }
++  if (!used[1]) {
++    return NoSignal;
++  }
++  if (!used[0] && !used[2]) {
++    return NoReference;
++  }
++  // Without ground, the second conductor is the return path.
++  lineCount = used[0] && used[2] ? 2 : 1;
++
++  createPolygons();
++  const Error error = createSegments();
++  if (error != NoError) {
++    return error;
++  }
++  panels.clear();
++  for (const Segment& s : segments) {
++    if (!divide(s, s.a, s.b, 0)) {
++      return TooComplex;
++    }
++  }
++
++  typedef std::complex<double> Complex;
++  std::vector<std::vector<double>> q0(lineCount), q1(lineCount);
++  double c0[2][2]  = {{0, 0}, {0, 0}};
++  double cr[2][2]  = {{0, 0}, {0, 0}};
++  Complex cc[2][2] = {{0, 0}, {0, 0}};
++  if (!solve(true, q0, c0)) {
++    return Failed;
++  }
++  if (lossy) {
++    std::vector<std::vector<Complex>> q(lineCount);
++    if (!solve(false, q, cc)) {
++      return Failed;
++    }
++  } else {
++    if (!solve(false, q1, cr)) {
++      return Failed;
++    }
++    for (int i = 0; i < 2; i++) {
++      for (int k = 0; k < 2; k++) {
++        cc[i][k] = cr[i][k];
++      }
++    }
++  }
++
++  for (int i = 0; i < 2; i++) {
++    for (int k = 0; k < 2; k++) {
++      c[i][k] = cc[i][k].real();
++      l[i][k] = 0.0;
++    }
++  }
++  const double k = 1.0 / (C0 * C0);
++  if (lineCount == 1) {
++    l[0][0] = k / c0[0][0];
++  } else {
++    const double det = c0[0][0] * c0[1][1] - c0[0][1] * c0[1][0];
++    l[0][0]          = k * c0[1][1] / det;
++    l[1][1]          = k * c0[0][0] / det;
++    l[0][1] = l[1][0] = -0.5 * k * (c0[0][1] + c0[1][0]) / det;
++  }
++
++  // ratio of losses and transported power, conductor surface resistance
++  const double rs = sqrt(PI * frequency * MU0 * resistivity);
++  auto getLine    = [&](double factor) {
++    // factor = 0 for a single line, 1 for even mode and -1 for odd mode
++    const double air   = c0[0][0] + factor * 0.5 * (c0[0][1] + c0[1][0]);
++    const Complex real = cc[0][0] + factor * 0.5 * (cc[0][1] + cc[1][0]);
++    Line line;
++    line.er_eff  = real.real() / air;
++    line.z0      = 1.0 / (C0 * sqrt(real.real() * air));
++    line.alpha_d = PI * frequency / C0 * sqrt(line.er_eff) * fabs(real.imag()) /
++                   real.real();
++    double sum = 0.0;
++    int i      = 0;
++    for (const Panel& p : panels) {
++      if (p.conductor >= 0) {
++        const double q = q0[0][i] + (factor != 0.0 ? factor * q0[1][i] : 0.0);
++        sum += p.shape * q * q * hypot(p.b.x - p.a.x, p.b.y - p.a.y);
++        i++;
++      }
++    }
++    sum *= E0 * E0 / (air * air);
++    line.alpha_c = rs * sum / (2.0 * line.z0) / (factor != 0.0 ? 2.0 : 1.0);
++    return line;
++  };
++  symmetry = lineCount == 2 && fabs(c[0][0] - c[1][1]) < 5e-3 * c[0][0] &&
++             fabs(l[0][0] - l[1][1]) < 5e-3 * l[0][0];
++  if (lineCount == 1) {
++    single = getLine(0.0);
++  } else {
++    even = getLine(1.0);
++    odd  = getLine(-1.0);
++  }
++  return NoError;
++}
+diff --git a/qucs-crosssection/fieldsolver.h b/qucs-crosssection/fieldsolver.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab2a08bfdd229a7a729042234a628892790132a5
+--- /dev/null
++++ b/qucs-crosssection/fieldsolver.h
+@@ -0,0 +1,104 @@
++/*
++ * fieldsolver.h - electrostatic field solver for line cross sections
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef FIELDSOLVER_H
++#define FIELDSOLVER_H
++
++#include <vector>
++
++/*
++ * Calculates quasi-TEM transmission lines consisting of one or two signal
++ * conductors and a ground. The space around them is unbounded. Each shape
++ * covers the ones that were added before. All sizes are in meters.
++ */
++class FieldSolver {
++public:
++  enum Material { Dielectric, Ground, Signal1, Signal2 };
++  enum Error {
++    NoError,
++    NoSignal,
++    NoReference,
++    ShortCircuit,
++    TooComplex,
++    Failed
++  };
++
++  struct Shape {
++    Material material;
++    bool ellipse;       /* trapezoid otherwise */
++    double x, y;        /* middle of the lower side */
++    double bottom, top; /* widths, an ellipse uses the first one */
++    double height;
++    double er, tand; /* dielectrics only */
++  };
++
++  struct Line {
++    double z0;
++    double er_eff;
++    double alpha_c; /* conductor losses in Np/m */
++    double alpha_d; /* dielectric losses in Np/m */
++  };
++
++  void addShape(const Shape& shape) { shapes.push_back(shape); }
++
++  Error calculate(double frequency, double resistivity);
++
++  /* number of signal conductors with ground */
++  int lines() const { return lineCount; }
++  /* is the difference between both lines negligible? */
++  bool symmetrical() const { return symmetry; }
++
++  /* single line, or even and odd mode of two equal lines */
++  Line single, even, odd;
++  /* capacitance and inductance per length */
++  double c[2][2], l[2][2];
++
++private:
++  struct Point {
++    double x, y;
++  };
++  struct Segment {
++    Point a, b;
++    int conductor;   /* -1 = boundary between dielectrics */
++    int left, right; /* shapes, -1 = air */
++    double pa, pb;   /* the charge rises with r^-p towards the ends */
++  };
++  struct Panel {
++    Point a, b;
++    int conductor;
++    int left, right;
++    double shape; /* mean of squared charge / square of mean charge */
++  };
++
++  std::vector<Shape> shapes;
++  std::vector<std::vector<Point>> polygons;
++  std::vector<Segment> segments;
++  std::vector<Panel> panels;
++  std::vector<Point> corners;
++  std::vector<double> cornerSizes;
++  int lineCount = 0;
++  bool symmetry = false;
++
++  static double distance(Point p, Point a, Point b);
++  static double gap(Point a, Point b, Point c, Point d);
++  void createPolygons();
++  int shapeAt(Point p) const;
++  int conductorOf(int shape) const;
++  Error createSegments();
++  void findCorners(double tolerance);
++  double exponent(Point p, double tolerance) const;
++  bool divide(const Segment& segment, Point a, Point b, int depth);
++  template <typename T>
++  bool solve(bool air, std::vector<std::vector<T>>& charges,
++             T (&capacitance)[2][2]) const;
++};
++
++#endif // FIELDSOLVER_H
+diff --git a/qucs-crosssection/main.cpp b/qucs-crosssection/main.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e4fd24a4d037268be1c9b9dee6c35e8826d61f7
+--- /dev/null
++++ b/qucs-crosssection/main.cpp
+@@ -0,0 +1,109 @@
++/*
++ * main.cpp - start of the cross section calculator
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifdef HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include <stdlib.h>
++
++#include <QApplication>
++#include <QDir>
++#include <QFile>
++#include <QFont>
++#include <QMessageBox>
++#include <QSettings>
++#include <QString>
++#include <QTextStream>
++#include <QTranslator>
++
++#include "qucscrosssection.h"
++
++struct tQucsSettings QucsSettings;
++
++// #########################################################################
++// Loads the settings file and stores the settings.
++bool loadSettings() {
++  QSettings settings("qucs", "qucs_s");
++  settings.beginGroup("QucsCrossSection");
++  if (settings.contains("x")) {
++    QucsSettings.x = settings.value("x").toInt();
++  }
++  if (settings.contains("y")) {
++    QucsSettings.y = settings.value("y").toInt();
++  }
++  settings.endGroup();
++  if (settings.contains("font")) {
++    QucsSettings.font.fromString(settings.value("font").toString());
++  }
++  if (settings.contains("Language")) {
++    QucsSettings.Language = settings.value("Language").toString();
++  }
++
++  return true;
++}
++
++// #########################################################################
++// Saves the settings in the settings file.
++bool saveApplSettings(QucsCrossSection* qucs) {
++  QSettings settings("qucs", "qucs_s");
++  settings.beginGroup("QucsCrossSection");
++  settings.setValue("x", qucs->x());
++  settings.setValue("y", qucs->y());
++  settings.endGroup();
++  return true;
++}
++
++int main(int argc, char** argv) {
++  QApplication a(argc, argv);
++
++  // apply default settings
++  QucsSettings.x = 200;
++  QucsSettings.y = 100;
++
++  // is application relocated?
++  char* var = getenv("QUCSDIR");
++  QDir QucsDir;
++  if (var != NULL) {
++    QucsDir            = QDir(var);
++    QString QucsDirStr = QucsDir.canonicalPath();
++    QucsSettings.LangDir =
++        QDir::toNativeSeparators(QucsDirStr + "/share/" QUCS_NAME "/lang/");
++  } else {
++    QString QucsApplicationPath = QCoreApplication::applicationDirPath();
++#ifdef __APPLE__
++    QucsDir = QDir(QucsApplicationPath.section("/bin", 0, 0));
++#else
++    QucsDir = QDir(QucsApplicationPath);
++    QucsDir.cdUp();
++#endif
++    QucsSettings.LangDir = QucsDir.canonicalPath() + "/share/qucs/lang/";
++  }
++
++  loadSettings();
++
++  QTranslator tor(0);
++  QString lang = QucsSettings.Language;
++  if (lang.isEmpty()) {
++    lang = QString(QLocale::system().name());
++  }
++  static_cast<void>(
++      tor.load(QStringLiteral("qucs_") + lang, QucsSettings.LangDir));
++  a.installTranslator(&tor);
++
++  QucsCrossSection* qucs = new QucsCrossSection();
++  qucs->raise();
++  qucs->move(QucsSettings.x, QucsSettings.y); // position before "show" !!!
++  qucs->show();
++  int result = a.exec();
++  saveApplSettings(qucs);
++  return result;
++}
+diff --git a/qucs-crosssection/qucscrosssection.cpp b/qucs-crosssection/qucscrosssection.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..c07a9430e6fbf9bfc4cba3e05b370e5448278629
+--- /dev/null
++++ b/qucs-crosssection/qucscrosssection.cpp
+@@ -0,0 +1,652 @@
++/*
++ * qucscrosssection.cpp - main window of the cross section calculator
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifdef HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include "qucscrosssection.h"
++
++#include <QAction>
++#include <QApplication>
++#include <QClipboard>
++#include <QComboBox>
++#include <QFileDialog>
++#include <QGridLayout>
++#include <QGroupBox>
++#include <QHeaderView>
++#include <QLabel>
++#include <QLineEdit>
++#include <QMenuBar>
++#include <QMessageBox>
++#include <QPainter>
++#include <QPainterPath>
++#include <QPushButton>
++#include <QSettings>
++#include <QTableWidget>
++
++#include <algorithm>
++#include <cmath>
++
++static const double C0 = 299792458.0;
++static const double DB = 8.685889638; // 20 / ln(10)
++
++typedef FieldSolver FS;
++
++// ************************************************************
++CrossSectionView::CrossSectionView(QWidget* parent) : QWidget(parent) {
++  setMinimumSize(420, 200);
++}
++
++void CrossSectionView::setShapes(const std::vector<FS::Shape>& list) {
++  shapes = list;
++  update();
++}
++
++void CrossSectionView::paintEvent(QPaintEvent*) {
++  QPainter painter(this);
++  painter.setRenderHint(QPainter::Antialiasing);
++  painter.fillRect(rect(), QColor(240, 250, 255));
++
++  QRectF area;
++  for (const FS::Shape& s : shapes) {
++    const double w = s.ellipse ? s.bottom : std::max(s.bottom, s.top);
++    area |= QRectF(s.x - 0.5 * w, s.y, w, s.height);
++  }
++  if (area.isEmpty()) {
++    return;
++  }
++  const double scale =
++      0.92 * std::min(width() / area.width(), height() / area.height());
++  auto point = [&](double x, double y) {
++    return QPointF(0.5 * width() + scale * (x - area.center().x()),
++                   0.5 * height() - scale * (y - area.center().y()));
++  };
++
++  for (const FS::Shape& s : shapes) {
++    QColor color;
++    switch (s.material) {
++    case FS::Dielectric:
++      color = s.er > 1.0 ? QColor(150, 200, 150) : QColor(240, 250, 255);
++      color = color.darker(100 + std::min(60, static_cast<int>(4.0 * s.er)));
++      break;
++    case FS::Ground:
++      color = QColor(255, 165, 30);
++      break;
++    case FS::Signal1:
++      color = QColor(220, 0, 0);
++      break;
++    case FS::Signal2:
++      color = QColor(0, 60, 220);
++      break;
++    }
++    // The outline keeps thin layers visible.
++    painter.setPen(QPen(color.darker(120), 1.0));
++    painter.setBrush(color);
++    if (s.ellipse) {
++      painter.drawEllipse(point(s.x, s.y + 0.5 * s.height),
++                          0.5 * scale * s.bottom, 0.5 * scale * s.height);
++    } else {
++      painter.drawPolygon(QPolygonF(
++          {point(s.x - 0.5 * s.bottom, s.y), point(s.x + 0.5 * s.bottom, s.y),
++           point(s.x + 0.5 * s.top, s.y + s.height),
++           point(s.x - 0.5 * s.top, s.y + s.height)}));
++    }
++  }
++}
++
++// ************************************************************
++struct Example {
++  const char* name;
++  std::vector<FS::Shape> shapes; // sizes in mm
++};
++
++static const std::vector<Example> Examples = {
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Microstrip Line"),
++     {{FS::Ground, false, 0, -0.035, 10, 10, 0.035, 1, 0},
++      {FS::Dielectric, false, 0, 0, 10, 10, 0.5, 4.5, 0.02},
++      {FS::Signal1, false, 0, 0.5, 0.93, 0.87, 0.035, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Microstrip Line with Solder Mask"),
++     {{FS::Ground, false, 0, -0.035, 10, 10, 0.035, 1, 0},
++      {FS::Dielectric, false, 0, 0, 10, 10, 0.5, 4.5, 0.02},
++      {FS::Dielectric, false, 0, 0.5, 10, 10, 0.02, 3.5, 0.025},
++      {FS::Dielectric, false, 0, 0.52, 1.0, 0.94, 0.035, 3.5, 0.025},
++      {FS::Signal1, false, 0, 0.5, 0.93, 0.87, 0.035, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Coupled Microstrip Lines"),
++     {{FS::Ground, false, 0, -0.035, 10, 10, 0.035, 1, 0},
++      {FS::Dielectric, false, 0, 0, 10, 10, 0.5, 4.5, 0.02},
++      {FS::Signal1, false, -0.5, 0.5, 0.8, 0.8, 0.035, 1, 0},
++      {FS::Signal2, false, 0.5, 0.5, 0.8, 0.8, 0.035, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Coplanar Line"),
++     {{FS::Dielectric, false, 0, 0, 12, 12, 0.6, 9.8, 0.001},
++      {FS::Ground, false, -3.2, 0.6, 5, 5, 0.01, 1, 0},
++      {FS::Ground, false, 3.2, 0.6, 5, 5, 0.01, 1, 0},
++      {FS::Signal1, false, 0, 0.6, 0.8, 0.8, 0.01, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Stripline off Center"),
++     {{FS::Dielectric, false, 0, 0, 10, 10, 1.5, 4.5, 0.02},
++      {FS::Ground, false, 0, -0.035, 10, 10, 0.035, 1, 0},
++      {FS::Ground, false, 0, 1.5, 10, 10, 0.035, 1, 0},
++      {FS::Signal1, false, 0, 0.5, 0.5, 0.45, 0.035, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Coaxial Cable"),
++     {{FS::Ground, true, 0, 0, 4.0, 4.0, 4.0, 1, 0},
++      {FS::Dielectric, true, 0, 0.5, 3.0, 3.0, 3.0, 2.25, 0.0004},
++      {FS::Signal1, true, 0, 1.55, 0.9, 0.9, 0.9, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Ribbon Cable Pair"),
++     {{FS::Dielectric, true, -0.635, 0, 0.9, 0.9, 0.9, 3.0, 0.02},
++      {FS::Dielectric, true, 0.635, 0, 0.9, 0.9, 0.9, 3.0, 0.02},
++      {FS::Dielectric, false, 0, 0.35, 0.6, 0.6, 0.2, 3.0, 0.02},
++      {FS::Signal1, true, -0.635, 0.26, 0.38, 0.38, 0.38, 1, 0},
++      {FS::Signal2, true, 0.635, 0.26, 0.38, 0.38, 0.38, 1, 0}}},
++    {QT_TRANSLATE_NOOP("QucsCrossSection", "Wire above Ground"),
++     {{FS::Ground, false, 0, -0.1, 30, 30, 0.1, 1, 0},
++      {FS::Signal1, true, 0, 1.5, 1, 1, 1, 1, 0}}}};
++
++// ************************************************************
++QucsCrossSection::QucsCrossSection() : updating(false) {
++  setWindowIcon(QPixmap(":/bitmaps/big.qucs.xpm"));
++  setWindowTitle("Qucs Line Cross Section " PACKAGE_VERSION);
++
++  QMenu* fileMenu = menuBar()->addMenu(tr("&File"));
++  fileMenu->addAction(tr("&Open..."), QKeySequence::Open, this,
++                      SLOT(slotOpen()));
++  fileMenu->addAction(tr("&Save as..."), QKeySequence::Save, this,
++                      SLOT(slotSave()));
++  fileMenu->addSeparator();
++  fileMenu->addAction(tr("E&xit"), QKeySequence(Qt::CTRL | Qt::Key_Q), this,
++                      SLOT(slotQuit()));
++
++  QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
++  helpMenu->addAction(tr("Help..."), QKeySequence(Qt::Key_F1), this,
++                      SLOT(slotHelpIntro()));
++  helpMenu->addAction(tr("&About QucsCrossSection..."), this,
++                      SLOT(slotHelpAbout()));
++  helpMenu->addAction(tr("About Qt..."), this, SLOT(slotHelpAboutQt()));
++
++  QWidget* main = new QWidget(this);
++  setCentralWidget(main);
++  QGridLayout* all = new QGridLayout(main);
++
++  // ...........................................................
++  QGroupBox* pictureGroup    = new QGroupBox(tr("Cross Section"));
++  QVBoxLayout* pictureLayout = new QVBoxLayout(pictureGroup);
++  view                       = new CrossSectionView;
++  pictureLayout->addWidget(view);
++  all->addWidget(pictureGroup, 0, 0);
++
++  QGroupBox* shapeGroup = new QGroupBox(tr("Shapes (later ones cover others)"));
++  QGridLayout* shapeGrid = new QGridLayout(shapeGroup);
++  exampleBox             = new QComboBox;
++  for (const Example& e : Examples) {
++    exampleBox->addItem(tr(e.name));
++  }
++  exampleBox->setObjectName("example");
++  shapeGrid->addWidget(new QLabel(tr("Example:")), 0, 0);
++  shapeGrid->addWidget(exampleBox, 0, 1);
++  unitBox = new QComboBox;
++  unitBox->addItem("mm", 1e-3);
++  unitBox->addItem("um", 1e-6);
++  unitBox->addItem("mil", 25.4e-6);
++  shapeGrid->addWidget(new QLabel(tr("Unit:")), 0, 2, Qt::AlignRight);
++  shapeGrid->addWidget(unitBox, 0, 3);
++
++  table = new QTableWidget(0, ColumnCount);
++  table->setObjectName("shapes");
++  table->setHorizontalHeaderLabels({tr("Material"), tr("Form"), tr("Middle x"),
++                                    tr("Bottom y"), tr("Width below"),
++                                    tr("Width above"), tr("Height"), tr("er"),
++                                    tr("tan(d)")});
++  table->setSelectionBehavior(QAbstractItemView::SelectRows);
++  table->setSelectionMode(QAbstractItemView::SingleSelection);
++  table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
++  table->setMinimumSize(700, 200);
++  shapeGrid->addWidget(table, 1, 0, 1, 4);
++
++  QHBoxLayout* buttons = new QHBoxLayout;
++  shapeGrid->addLayout(buttons, 2, 0, 1, 4);
++  auto addButton = [&](const QString& text, const char* slot) {
++    QPushButton* button = new QPushButton(text);
++    connect(button, SIGNAL(clicked()), slot);
++    buttons->addWidget(button);
++  };
++  addButton(tr("Add"), SLOT(slotAdd()));
++  addButton(tr("Remove"), SLOT(slotRemove()));
++  addButton(tr("Up"), SLOT(slotUp()));
++  addButton(tr("Down"), SLOT(slotDown()));
++  all->addWidget(shapeGroup, 1, 0, 1, 2);
++
++  // ...........................................................
++  QGroupBox* resultGroup  = new QGroupBox(tr("Calculation"));
++  QGridLayout* resultGrid = new QGridLayout(resultGroup);
++  frequencyEdit           = new QLineEdit("1");
++  frequencyBox            = new QComboBox;
++  frequencyBox->addItem("GHz", 1e9);
++  frequencyBox->addItem("MHz", 1e6);
++  frequencyBox->addItem("kHz", 1e3);
++  lengthEdit      = new QLineEdit("10");
++  resistivityEdit = new QLineEdit("1.72e-8");
++  frequencyEdit->setObjectName("frequency");
++  lengthEdit->setObjectName("length");
++  resistivityEdit->setObjectName("resistivity");
++  resultGrid->addWidget(new QLabel(tr("Frequency:")), 0, 0);
++  resultGrid->addWidget(frequencyEdit, 0, 1);
++  resultGrid->addWidget(frequencyBox, 0, 2);
++  resultGrid->addWidget(new QLabel(tr("Line Length:")), 1, 0);
++  resultGrid->addWidget(lengthEdit, 1, 1);
++  resultGrid->addWidget(new QLabel(tr("(unit of shapes)")), 1, 2);
++  resultGrid->addWidget(new QLabel(tr("Resistivity:")), 2, 0);
++  resultGrid->addWidget(resistivityEdit, 2, 1);
++  resultGrid->addWidget(new QLabel("Ohm m"), 2, 2);
++  calculateButton = new QPushButton(tr("Calculate"));
++  calculateButton->setDefault(true);
++  resultGrid->addWidget(calculateButton, 3, 0, 1, 3);
++  resultLabel = new QLabel;
++  resultLabel->setObjectName("result");
++  resultLabel->setTextFormat(Qt::RichText);
++  resultLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
++  resultLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
++  resultLabel->setMinimumSize(390, 200);
++  resultGrid->addWidget(resultLabel, 4, 0, 1, 3);
++  resultGrid->setRowStretch(4, 1);
++  copyButton = new QPushButton(tr("Copy to Clipboard"));
++  resultGrid->addWidget(copyButton, 5, 0, 1, 3);
++  all->addWidget(resultGroup, 0, 1);
++  all->setColumnStretch(0, 1);
++  all->setRowStretch(0, 1);
++
++  connect(exampleBox, SIGNAL(activated(int)), SLOT(slotExample(int)));
++  connect(unitBox, SIGNAL(activated(int)), SLOT(slotChanged()));
++  connect(frequencyBox, SIGNAL(activated(int)), SLOT(slotChanged()));
++  for (QLineEdit* edit : {frequencyEdit, lengthEdit, resistivityEdit}) {
++    connect(edit, SIGNAL(textChanged(QString)), SLOT(slotChanged()));
++    connect(edit, SIGNAL(returnPressed()), SLOT(slotCalculate()));
++  }
++  connect(table, SIGNAL(cellChanged(int, int)), SLOT(slotChanged()));
++  connect(calculateButton, SIGNAL(clicked()), SLOT(slotCalculate()));
++  connect(copyButton, SIGNAL(clicked()), SLOT(slotToClipboard()));
++  slotExample(0);
++}
++
++QucsCrossSection::~QucsCrossSection() {}
++
++// ************************************************************
++// Sizes are inserted without changing the unit.
++void QucsCrossSection::insertRow(int row, const FS::Shape& s) {
++  updating = true;
++  table->insertRow(row);
++  QComboBox* material = new QComboBox;
++  material->addItems(
++      {tr("Dielectric"), tr("Ground"), tr("Signal 1"), tr("Signal 2")});
++  material->setCurrentIndex(s.material);
++  QComboBox* form = new QComboBox;
++  form->addItems({tr("Trapezoid"), tr("Ellipse")});
++  form->setCurrentIndex(s.ellipse ? 1 : 0);
++  table->setCellWidget(row, ColMaterial, material);
++  table->setCellWidget(row, ColForm, form);
++  const double values[] = {s.x, s.y, s.bottom, s.top, s.height, s.er, s.tand};
++  for (int i = 0; i < ColumnCount - ColX; i++) {
++    table->setItem(row, ColX + i,
++                   new QTableWidgetItem(QString::number(values[i], 'g', 8)));
++  }
++  connect(material, SIGNAL(activated(int)), SLOT(slotChanged()));
++  connect(form, SIGNAL(activated(int)), SLOT(slotChanged()));
++  updating = false;
++}
++
++// ************************************************************
++FS::Shape QucsCrossSection::shapeOf(int row, bool& valid) const {
++  double v[ColumnCount] = {};
++  valid                 = true;
++  for (int i = ColX; i < ColumnCount; i++) {
++    bool ok = false;
++    v[i]    = table->item(row, i)->text().toDouble(&ok);
++    valid   = valid && ok && std::isfinite(v[i]);
++  }
++  FS::Shape s;
++  s.material = static_cast<FS::Material>(
++      static_cast<QComboBox*>(table->cellWidget(row, ColMaterial))
++          ->currentIndex());
++  s.ellipse = static_cast<QComboBox*>(table->cellWidget(row, ColForm))
++                  ->currentIndex() == 1;
++  s.x      = v[ColX];
++  s.y      = v[ColY];
++  s.bottom = v[ColBottom];
++  s.top    = v[ColTop];
++  s.height = v[ColHeight];
++  s.er     = v[ColEr];
++  s.tand   = v[ColTand];
++  valid    = valid && s.height > 0.0 && s.bottom >= 0.0;
++  if (s.ellipse) {
++    valid = valid && s.bottom > 0.0;
++  } else {
++    valid = valid && s.top >= 0.0 && s.bottom + s.top > 0.0;
++  }
++  if (s.material == FS::Dielectric) {
++    valid = valid && s.er >= 1.0 && s.tand >= 0.0;
++  }
++  return s;
++}
++
++// ************************************************************
++void QucsCrossSection::slotExample(int index) {
++  table->setRowCount(0);
++  unitBox->setCurrentIndex(0);
++  for (const FS::Shape& s : Examples[index].shapes) {
++    insertRow(table->rowCount(), s);
++  }
++  slotCalculate();
++}
++
++void QucsCrossSection::slotAdd() {
++  const int row = table->currentRow();
++  bool valid    = false;
++  FS::Shape s   = {FS::Dielectric, false, 0, 0, 1, 1, 1, 1, 0};
++  if (row >= 0) {
++    s = shapeOf(row, valid);
++  }
++  insertRow(row < 0 ? table->rowCount() : row + 1, s);
++  table->selectRow(row < 0 ? table->rowCount() - 1 : row + 1);
++  slotChanged();
++}
++
++void QucsCrossSection::slotRemove() {
++  if (table->currentRow() >= 0) {
++    table->removeRow(table->currentRow());
++    slotChanged();
++  }
++}
++
++void QucsCrossSection::moveRow(int step) {
++  const int row    = table->currentRow();
++  const int target = row + step;
++  if (row < 0 || target < 0 || target >= table->rowCount()) {
++    return;
++  }
++  bool valid;
++  const FS::Shape s = shapeOf(row, valid);
++  table->removeRow(row);
++  insertRow(target, s);
++  table->selectRow(target);
++  slotChanged();
++}
++
++void QucsCrossSection::slotUp() {
++  moveRow(-1);
++}
++
++void QucsCrossSection::slotDown() {
++  moveRow(1);
++}
++
++// ************************************************************
++// Updates the picture and removes the outdated results.
++void QucsCrossSection::slotChanged() {
++  if (updating) {
++    return;
++  }
++  std::vector<FS::Shape> shapes;
++  for (int row = 0; row < table->rowCount(); row++) {
++    bool valid;
++    const FS::Shape s = shapeOf(row, valid);
++    if (valid) {
++      shapes.push_back(s);
++    }
++  }
++  view->setShapes(shapes);
++  resultLabel->clear();
++  copyButton->setEnabled(false);
++}
++
++// ************************************************************
++void QucsCrossSection::slotCalculate() {
++  slotChanged();
++  auto showError = [&](const QString& text) {
++    resultLabel->setText("<font color=\"#FF0000\">" + text + "</font>");
++  };
++
++  const double unit = unitBox->currentData().toDouble();
++  FieldSolver solver;
++  for (int row = 0; row < table->rowCount(); row++) {
++    bool valid;
++    FS::Shape s = shapeOf(row, valid);
++    if (!valid) {
++      showError(tr("Shape %1 is not valid.").arg(row + 1));
++      return;
++    }
++    s.x *= unit;
++    s.y *= unit;
++    s.bottom *= unit;
++    s.top *= unit;
++    s.height *= unit;
++    solver.addShape(s);
++  }
++  bool ok1, ok2, ok3;
++  const double frequency = frequencyEdit->text().toDouble(&ok1) *
++                           frequencyBox->currentData().toDouble();
++  const double length      = lengthEdit->text().toDouble(&ok2) * unit;
++  const double resistivity = resistivityEdit->text().toDouble(&ok3);
++  if (!ok1 || !ok2 || !ok3 || !(frequency > 0.0) || !(length > 0.0) ||
++      !(resistivity >= 0.0)) {
++    showError(tr("Frequency and length must be positive."));
++    return;
++  }
++
++  QApplication::setOverrideCursor(Qt::WaitCursor);
++  const FS::Error error = solver.calculate(frequency, resistivity);
++  QApplication::restoreOverrideCursor();
++  switch (error) {
++  case FS::NoError:
++    break;
++  case FS::NoSignal:
++    showError(tr("A shape made of \"Signal 1\" is needed."));
++    return;
++  case FS::NoReference:
++    showError(tr("Ground or \"Signal 2\" is needed as return path."));
++    return;
++  case FS::ShortCircuit:
++    showError(tr("Different conductors touch each other."));
++    return;
++  case FS::TooComplex:
++    showError(tr("The cross section is too complex."));
++    return;
++  case FS::Failed:
++    showError(tr("The calculation failed."));
++    return;
++  }
++
++  QString text = "<table cellspacing=\"3\">";
++  auto row     = [&](const QString& name, const QStringList& values) {
++    text += "<tr><td>" + name + "</td>";
++    for (const QString& v : values) {
++      text += "<td align=\"right\">&nbsp;" + v + "</td>";
++    }
++    text += "</tr>";
++  };
++  auto num = [](double x) { return QString::number(x, 'g', 5); };
++  auto deg = [&](const FS::Line& l) {
++    return num(360.0 * frequency / C0 * sqrt(l.er_eff) * length);
++  };
++
++  if (solver.lines() == 1) {
++    const FS::Line& l = solver.single;
++    row(tr("Impedance"), {num(l.z0) + " Ohm"});
++    row(tr("Effective Permittivity"), {num(l.er_eff)});
++    row(tr("Electrical Length"), {deg(l) + " deg"});
++    row(tr("Conductor Losses"), {num(DB * l.alpha_c) + " dB/m"});
++    row(tr("Dielectric Losses"), {num(DB * l.alpha_d) + " dB/m"});
++    row(tr("Capacitance"), {num(1e12 * solver.c[0][0]) + " pF/m"});
++    row(tr("Inductance"), {num(1e9 * solver.l[0][0]) + " nH/m"});
++
++    // The component has no permittivity, so use the electrical length.
++    const double k = sqrt(l.er_eff);
++    schematic = QStringLiteral("<TLIN Line1 1 100 100 -26 20 0 0 \"%1 Ohm\" 1 "
++                               "\"%2 mm\" 1 \"%3 dB\" 0 \"26.85\" 0>\n")
++                    .arg(l.z0)
++                    .arg(1e3 * length * k)
++                    .arg(DB * (l.alpha_c + l.alpha_d) / k);
++  } else {
++    if (solver.symmetrical()) {
++      const FS::Line& e = solver.even;
++      const FS::Line& o = solver.odd;
++      row("", {tr("Even"), tr("Odd"), ""});
++      row(tr("Impedance"), {num(e.z0), num(o.z0), "Ohm"});
++      row(tr("Effective Permittivity"), {num(e.er_eff), num(o.er_eff), ""});
++      row(tr("Electrical Length"), {deg(e), deg(o), "deg"});
++      row(tr("Conductor Losses"),
++          {num(DB * e.alpha_c), num(DB * o.alpha_c), "dB/m"});
++      row(tr("Dielectric Losses"),
++          {num(DB * e.alpha_d), num(DB * o.alpha_d), "dB/m"});
++      row(tr("Differential Impedance"), {"", num(2.0 * o.z0), "Ohm"});
++      row(tr("Common Mode Impedance"), {num(0.5 * e.z0), "", "Ohm"});
++      schematic =
++          QStringLiteral("<CTLIN Line1 1 100 100 -26 37 0 0 \"%1 Ohm\" 1 \"%2 "
++                         "Ohm\" 1 \"%3 mm\" 1 \"%4\" 0 \"%5\" 0 \"%6 dB\" 0 "
++                         "\"%7 dB\" 0 \"26.85\" 0>\n")
++              .arg(e.z0)
++              .arg(o.z0)
++              .arg(1e3 * length)
++              .arg(e.er_eff)
++              .arg(o.er_eff)
++              .arg(DB * (e.alpha_c + e.alpha_d))
++              .arg(DB * (o.alpha_c + o.alpha_d));
++    } else {
++      row(tr("The lines are not equal."), {});
++    }
++    row("C11, C22, C12",
++        {num(1e12 * solver.c[0][0]), num(1e12 * solver.c[1][1]),
++         num(1e12 * solver.c[0][1]), "pF/m"});
++    row("L11, L22, L12", {num(1e9 * solver.l[0][0]), num(1e9 * solver.l[1][1]),
++                          num(1e9 * solver.l[0][1]), "nH/m"});
++  }
++  resultLabel->setText(text + "</table>");
++  copyButton->setEnabled(solver.lines() == 1 || solver.symmetrical());
++}
++
++// ************************************************************
++// Puts the component as schematic into the clipboard.
++void QucsCrossSection::slotToClipboard() {
++  QApplication::clipboard()->setText(
++      "<Qucs Schematic " PACKAGE_VERSION ">\n<Components>\n" + schematic +
++      "</Components>\n<Wires>\n</Wires>\n<Diagrams>\n</Diagrams>\n"
++      "<Paintings>\n</Paintings>\n");
++}
++
++// ************************************************************
++bool QucsCrossSection::save(const QString& name) {
++  QSettings file(name, QSettings::IniFormat);
++  file.clear();
++  file.setValue("unit", unitBox->currentText());
++  file.setValue("frequency", frequencyEdit->text());
++  file.setValue("frequencyUnit", frequencyBox->currentText());
++  file.setValue("length", lengthEdit->text());
++  file.setValue("resistivity", resistivityEdit->text());
++  file.beginWriteArray("shapes");
++  for (int row = 0; row < table->rowCount(); row++) {
++    file.setArrayIndex(row);
++    file.setValue("material",
++                  static_cast<QComboBox*>(table->cellWidget(row, ColMaterial))
++                      ->currentIndex());
++    file.setValue("form",
++                  static_cast<QComboBox*>(table->cellWidget(row, ColForm))
++                      ->currentIndex());
++    QStringList values;
++    for (int i = ColX; i < ColumnCount; i++) {
++      values << table->item(row, i)->text();
++    }
++    file.setValue("values", values);
++  }
++  file.endArray();
++  file.sync();
++  return file.status() == QSettings::NoError;
++}
++
++bool QucsCrossSection::load(const QString& name) {
++  QSettings file(name, QSettings::IniFormat);
++  std::vector<FS::Shape> shapes;
++  const int count = file.beginReadArray("shapes");
++  for (int i = 0; i < count; i++) {
++    file.setArrayIndex(i);
++    const int material       = file.value("material", -1).toInt();
++    const int form           = file.value("form", -1).toInt();
++    const QStringList values = file.value("values").toStringList();
++    if (material < 0 || material > FS::Signal2 || form < 0 || form > 1 ||
++        values.size() != ColumnCount - ColX) {
++      return false;
++    }
++    shapes.push_back(
++        {static_cast<FS::Material>(material), form == 1, values[0].toDouble(),
++         values[1].toDouble(), values[2].toDouble(), values[3].toDouble(),
++         values[4].toDouble(), values[5].toDouble(), values[6].toDouble()});
++  }
++  file.endArray();
++  if (file.status() != QSettings::NoError || shapes.empty()) {
++    return false;
++  }
++
++  table->setRowCount(0);
++  for (const FS::Shape& s : shapes) {
++    insertRow(table->rowCount(), s);
++  }
++  unitBox->setCurrentText(file.value("unit", "mm").toString());
++  frequencyBox->setCurrentText(file.value("frequencyUnit", "GHz").toString());
++  frequencyEdit->setText(file.value("frequency", "1").toString());
++  lengthEdit->setText(file.value("length", "10").toString());
++  resistivityEdit->setText(file.value("resistivity", "1.72e-8").toString());
++  slotCalculate();
++  return true;
++}
++
++void QucsCrossSection::slotOpen() {
++  const QString name = QFileDialog::getOpenFileName(
++      this, tr("Open Cross Section"), QString(), tr("Cross Section (*.xsec)"));
++  if (!name.isEmpty() && !load(name)) {
++    QMessageBox::critical(this, tr("Error"), tr("Cannot read the file."));
++  }
++}
++
++void QucsCrossSection::slotSave() {
++  QString name =
++      QFileDialog::getSaveFileName(this, tr("Save Cross Section"), "line.xsec",
++                                   tr("Cross Section (*.xsec)"));
++  if (!name.isEmpty() && !save(name)) {
++    QMessageBox::critical(this, tr("Error"), tr("Cannot write the file."));
++  }
++}
++
++// ************************************************************
++void QucsCrossSection::slotHelpIntro() {
++  QMessageBox::information(
++      this, tr("Help"),
++      tr("This program calculates transmission lines of any cross section with "
++         "one or two signal conductors. The cross section consists of "
++         "trapezoids and ellipses. If they overlap, the later one is used.\n\n"
++         "Without ground, the second signal conductor is the return path.\n\n"
++         "The calculation assumes quasi-TEM waves, so the cross section must "
++         "be small compared to the wavelength. For the losses, the conductors "
++         "must be thicker than the skin depth."));
++}
++
++void QucsCrossSection::slotHelpAbout() {
++  QMessageBox::about(
++      this, tr("About..."),
++      "Qucs Line Cross Section " PACKAGE_VERSION "\n" +
++          tr("Calculation of transmission lines with any cross section") +
++          "\n\nThis is free software; see the source for copying conditions."
++          "\nThere is NO warranty; not even for MERCHANTABILITY or "
++          "\nFITNESS FOR A PARTICULAR PURPOSE.");
++}
++
++void QucsCrossSection::slotHelpAboutQt() {
++  QMessageBox::aboutQt(this, tr("About Qt"));
++}
++
++void QucsCrossSection::slotQuit() {
++  qApp->quit();
++}
+diff --git a/qucs-crosssection/qucscrosssection.h b/qucs-crosssection/qucscrosssection.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a329924e5e67e7d33c92e19fb332371e5c41f25
+--- /dev/null
++++ b/qucs-crosssection/qucscrosssection.h
+@@ -0,0 +1,112 @@
++/*
++ * qucscrosssection.h - main window of the cross section calculator
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef QUCSCROSSSECTION_H
++#define QUCSCROSSSECTION_H
++
++#include <QFont>
++#include <QMainWindow>
++#include <QString>
++#include <QWidget>
++
++#include <vector>
++
++#include "fieldsolver.h"
++
++class QComboBox;
++class QLabel;
++class QLineEdit;
++class QPushButton;
++class QTableWidget;
++
++struct tQucsSettings {
++  int x, y; // position of main window
++  QFont font;
++  QString LangDir;
++  QString Language;
++};
++
++extern struct tQucsSettings QucsSettings;
++
++// Shows the cross section.
++class CrossSectionView : public QWidget {
++  Q_OBJECT
++public:
++  explicit CrossSectionView(QWidget* parent = nullptr);
++  void setShapes(const std::vector<FieldSolver::Shape>& list);
++
++protected:
++  void paintEvent(QPaintEvent*) override;
++
++private:
++  std::vector<FieldSolver::Shape> shapes;
++};
++
++class QucsCrossSection : public QMainWindow {
++  Q_OBJECT
++public:
++  QucsCrossSection();
++  ~QucsCrossSection();
++
++private slots:
++  void slotExample(int);
++  void slotAdd();
++  void slotRemove();
++  void slotUp();
++  void slotDown();
++  void slotChanged();
++  void slotCalculate();
++  void slotToClipboard();
++  void slotOpen();
++  void slotSave();
++  void slotHelpIntro();
++  void slotHelpAbout();
++  void slotHelpAboutQt();
++  void slotQuit();
++
++private:
++  enum Column {
++    ColMaterial,
++    ColForm,
++    ColX,
++    ColY,
++    ColBottom,
++    ColTop,
++    ColHeight,
++    ColEr,
++    ColTand,
++    ColumnCount
++  };
++
++  QTableWidget* table;
++  CrossSectionView* view;
++  QComboBox* exampleBox;
++  QComboBox* unitBox;
++  QLineEdit* frequencyEdit;
++  QComboBox* frequencyBox;
++  QLineEdit* lengthEdit;
++  QLineEdit* resistivityEdit;
++  QLabel* resultLabel;
++  QPushButton* calculateButton;
++  QPushButton* copyButton;
++  QString schematic; // component for the clipboard
++  bool updating;
++
++  void insertRow(int row, const FieldSolver::Shape& shape);
++  FieldSolver::Shape shapeOf(int row, bool& valid) const;
++  void moveRow(int step);
++
++public slots:
++  bool load(const QString& name);
++  bool save(const QString& name);
++};
++
++#endif // QUCSCROSSSECTION_H
+diff --git a/qucs-crosssection/qucscrosssection.qrc b/qucs-crosssection/qucscrosssection.qrc
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff7da4932e7b96acb5a7c244f701f5aeb9e4de9a
+--- /dev/null
++++ b/qucs-crosssection/qucscrosssection.qrc
+@@ -0,0 +1,5 @@
++<!DOCTYPE RCC><RCC version="1.0">
++<qresource>
++<file>bitmaps/big.qucs.xpm</file>
++</qresource>
++</RCC>
+diff --git a/qucs/qucs.h b/qucs/qucs.h
+index ecbb11c7000a388248642e1e14b9921dd365db1c..124d6bc58c8db89cfc234b00c2aa1f78a286baea 100644
+--- a/qucs/qucs.h
++++ b/qucs/qucs.h
+@@ -463,7 +463,7 @@ public:
+       *callActiveFilter, *showMsg, *showNet, *alignTop, *alignBottom,
+       *alignLeft, *alignRight, *distrHor, *distrVert, *selectAll, *callMatch,
+       *changeProps, *addToProj, *editFind, *insEntity, *selectMarker,
+-      *createLib, *callConverter, *graph2csv, *callAtt, *callCompDesign, *centerHor, *centerVert,
++      *createLib, *callConverter, *graph2csv, *callAtt, *callCompDesign, *callCrossSection, *centerHor, *centerVert,
+       *loadModule, *buildModule, *callPwrComb, *callRFLayout, *callSPAR_Viewer,
+       *callRxcalc, *callSmithChartTool;
+ 
+@@ -522,6 +522,7 @@ public slots:
+   void slotCallMatch();
+   void slotCallAtt();
+   void slotCallCompDesign();
++  void slotCallCrossSection();
+   void slotCallPwrComb();
+   void slotCallSPAR_Viewer();
+   void slotCallRxCalc();
+diff --git a/qucs/qucs_actions.cpp b/qucs/qucs_actions.cpp
+index cee337cb2e5987cc916e6005e1b82304030f3c39..19c679e17b94d42690ddac783cf50a43df5bb7ec 100644
+--- a/qucs/qucs_actions.cpp
++++ b/qucs/qucs_actions.cpp
+@@ -962,6 +962,14 @@ void QucsApp::slotCallCompDesign() {
+              (QStringList() << "-style" << currentStyle));
+ }
+ 
++// ------------------------------------------------------------------------
++// Is called to start the calculation of line cross sections.
++void QucsApp::slotCallCrossSection() {
++  auto currentStyle = QApplication::style()->objectName();
++  launchTool(QUCS_NAME "crosssection", "line cross section",
++             (QStringList() << "-style" << currentStyle));
++}
++
+ void QucsApp::slotCallPwrComb() {
+   auto currentStyle = QApplication::style()->objectName();
+   launchTool(QUCS_NAME "powercombining", "power combining calculation",
+diff --git a/qucs/qucs_init.cpp b/qucs/qucs_init.cpp
+index 3cbee4e1e7b28e5d2b024fb7b0ac84bd600f4138..4f0afcc298c2f7b533816fc3ffe628d68b0d979d 100644
+--- a/qucs/qucs_init.cpp
++++ b/qucs/qucs_init.cpp
+@@ -675,6 +675,14 @@ void QucsApp::initActions() {
+          "resonators"));
+   connect(callCompDesign, SIGNAL(triggered()), SLOT(slotCallCompDesign()));
+ 
++  callCrossSection = new QAction(tr("Line cross section"), this);
++  callCrossSection->setStatusTip(
++      tr("Calculates transmission lines with any cross section"));
++  callCrossSection->setWhatsThis(
++      tr("Line cross section\n\nCalculates transmission lines with any cross "
++         "section"));
++  connect(callCrossSection, SIGNAL(triggered()), SLOT(slotCallCrossSection()));
++
+   callPwrComb = new QAction(tr("Power combining"), this);
+   callPwrComb->setShortcut(tr("Ctrl+7"));
+   callPwrComb->setStatusTip(tr("Starts QucsPowerCombining"));
+@@ -1023,6 +1031,7 @@ void QucsApp::initMenuBar() {
+   toolMenu->addAction(callMatch);
+   toolMenu->addAction(callAtt);
+   toolMenu->addAction(callCompDesign);
++  toolMenu->addAction(callCrossSection);
+   toolMenu->addAction(callPwrComb);
+   toolMenu->addAction(callConverter);
+   toolMenu->addAction(callRFLayout);
+@@ -1601,6 +1610,9 @@ void QucsApp::setDefaultShortcut() {
+   mgr.registerCommand("Tools.ComponentDesigner", "Tools", "Component designer",
+                       callCompDesign, QKeySequence());
+ 
++  mgr.registerCommand("Tools.CrossSection", "Tools", "Line cross section",
++                      callCrossSection, QKeySequence());
++
+   mgr.registerCommand("Tools.PowerCombine", "Tools", "Power combining",
+                       callPwrComb, QKeySequence(Qt::CTRL | Qt::Key_7));
+ 

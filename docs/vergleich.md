@@ -14,11 +14,12 @@ verglichen. Später kam das laufende Programm hinzu (siehe
 | Augendiagramm | Patch 1 |
 | Twisted Pair im Leitungsrechner | Patch 2 |
 | Schlitzleitung, gekoppelte Koplanar- und Streifenleitung | Patch 3 |
-| Beliebige Leitungsquerschnitte | offen |
+| Beliebige Leitungsquerschnitte | Patch 7 |
 | Rechner für Spulen, Kondensatoren und Hohlraumresonatoren | Patch 4 |
 | Diplexer- und Triplexer-Synthese | Patch 6 |
 | Legendre-Filter, inverse Tschebyscheff-Filter, gekoppelte LC-Resonatoren | Patch 6 |
-| Messgerätesteuerung (GPIB, RS-232) | offen |
+| Messgerätesteuerung (RS-232) | Patch 8, zusätzlich über Netzwerk |
+| Messgerätesteuerung über GPIB, VISA und I2C | offen, braucht Treiber der Hersteller; GPIB geht über Adapter mit Netzwerk oder serieller Schnittstelle |
 | Periodisch eingeschwungener Zustand | offen, Arbeit am Simulator |
 | Großsignal-AC und Rauschen bei Harmonic Balance | offen, Arbeit am Simulator |
 | Systemsimulation (optische Übertragung, Bitfehlerrate) | offen, großes Projekt |
