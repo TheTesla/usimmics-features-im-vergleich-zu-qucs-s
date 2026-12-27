@@ -1,0 +1,694 @@
+From dc1f89e2221b95b099b6da305d1741120f2f1978 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 18:23:26 +0000
+Subject: [PATCH] Transcalc: add twisted pair transmission line
+
+Add analysis and synthesis of twisted pair cables to the transmission line
+calculator. The quasi-static model by P. Lefferson (1971) yields effective
+dielectric constant and characteristic impedance. The synthesis calculates
+either the diameter of the conductor or the diameter of the insulator.
+
+"Copy to clipboard" creates a schematic using the existing TWIST component.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ qucs-transcalc/CMakeLists.txt          |   2 +
+ qucs-transcalc/bitmaps/twistedpair.png | Bin 0 -> 10220 bytes
+ qucs-transcalc/qucstrans.cpp           |  88 +++++++++++
+ qucs-transcalc/qucstrans.h             |   3 +-
+ qucs-transcalc/qucstrans_.qrc          |   1 +
+ qucs-transcalc/twistedpair.cpp         | 200 +++++++++++++++++++++++++
+ qucs-transcalc/twistedpair.h           |  56 +++++++
+ 7 files changed, 349 insertions(+), 1 deletion(-)
+ create mode 100644 qucs-transcalc/bitmaps/twistedpair.png
+ create mode 100644 qucs-transcalc/twistedpair.cpp
+ create mode 100644 qucs-transcalc/twistedpair.h
+
+diff --git a/qucs-transcalc/CMakeLists.txt b/qucs-transcalc/CMakeLists.txt
+index 73a6e05..2453269 100644
+--- a/qucs-transcalc/CMakeLists.txt
++++ b/qucs-transcalc/CMakeLists.txt
+@@ -90,6 +90,7 @@ SET(QUCSTRANS_HDRS
+   transline.h
+   stripline.h
+   substratelib.h
++  twistedpair.h
+   units.h
+ )
+ 
+@@ -108,6 +109,7 @@ SET( LIB_SRC
+   rectwaveguide.cpp
+   transline.cpp
+   stripline.cpp
++  twistedpair.cpp
+ )
+ 
+ SET(RESOURCES qucstrans_.qrc)
+diff --git a/qucs-transcalc/bitmaps/twistedpair.png b/qucs-transcalc/bitmaps/twistedpair.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..af40005d69797f1741db1b05f462c2014a2ce8e4
+GIT binary patch
+literal 10220
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/qucs-transcalc/qucstrans.cpp b/qucs-transcalc/qucstrans.cpp
+index 65bd3e7..549b95d 100644
+--- a/qucs-transcalc/qucstrans.cpp
++++ b/qucs-transcalc/qucstrans.cpp
+@@ -61,6 +61,7 @@
+ #include "microstrip.h"
+ #include "coplanar.h"
+ #include "coax.h"
++#include "twistedpair.h"
+ #include "rectwaveguide.h"
+ #include "c_microstrip.h"
+ #include "stripline.h"
+@@ -265,6 +266,32 @@ struct TransType TransLineTypes[] = {
+     } } },
+     2, TRANS_RESULTS, { 0, 1, -1, -1 }
+   },
++  { ModeTwistedPair, "TwistedPair", "twistedpair.png", NULL,
++    { { {
++      { "Er",    2.3,   NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Mur",   1,     NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Cond",  5.8e7, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Tand",  4e-4,  NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Freq",  0.1, NULL, TRANS_FREQS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "d",      20,    NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "D",      36,    NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "Twists", 50,    NULL, TRANS_NONES,   0, TRANS_QOBJS },
++      { "L",      40000, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Z0",    100, NULL, TRANS_OHMS,   0, TRANS_QOBJS },
++      { "Ang_l", 90,  NULL, TRANS_ANGLES, 0, TRANS_QOBJS },
++      TRANS_END
++    } } },
++    4, TRANS_RESULTS, { 0, 1, -1, -1 }
++  },
+   { ModeNone, NULL, NULL, NULL, { { { TRANS_END } } }, 0,
+     TRANS_RESULTS, TRANS_RADIOS }
+ };
+@@ -361,6 +388,7 @@ QucsTranscalc::QucsTranscalc() {
+   tranType->insertItem (4, tr("Coaxial Line"));
+   tranType->insertItem (5, tr("Coupled Microstrip"));
+   tranType->insertItem (6, tr("Stripline"));
++  tranType->insertItem (7, tr("Twisted Pair"));
+   connect(tranType, SIGNAL(activated(int)), SLOT(slotSelectType(int)));
+   // setup transmission line picture
+   pix = new QLabel (lineGroup);
+@@ -461,6 +489,8 @@ QucsTranscalc::QucsTranscalc() {
+   TransLineTypes[5].line->setApplication (this);
+   TransLineTypes[6].line = new stripline ();
+   TransLineTypes[6].line->setApplication (this);
++  TransLineTypes[7].line = new twistedpair ();
++  TransLineTypes[7].line->setApplication (this);
+ 
+ }
+ 
+@@ -522,6 +552,12 @@ void QucsTranscalc::setupTranslations () {
+   TransLineTypes[i].result[1].name = new QString(tr("Dielectric Losses"));
+   TransLineTypes[i].result[2].name = new QString(tr("Skin Depth"));
+ 
++  i++;//Twisted pair
++  TransLineTypes[i].result[0].name = new QString(tr("ErEff"));
++  TransLineTypes[i].result[1].name = new QString(tr("Conductor Losses"));
++  TransLineTypes[i].result[2].name = new QString(tr("Dielectric Losses"));
++  TransLineTypes[i].result[3].name = new QString(tr("Pitch Angle"));
++
+   // extra tool tips
+   struct TransType * t = TransLineTypes;
+   //Microstrip
+@@ -619,6 +655,19 @@ void QucsTranscalc::setupTranslations () {
+   t->array[2].item[1].tip = new QString(tr("Length"));
+   t->array[3].item[0].tip = new QString(tr("Characteristic Impedance"));
+   t->array[3].item[1].tip = new QString(tr("Electrical Length"));
++
++  t++;//Twisted pair
++  t->array[0].item[0].tip = new QString(tr("Relative Permittivity of Insulator"));
++  t->array[0].item[1].tip = new QString(tr("Relative Permeability of Conductor"));
++  t->array[0].item[2].tip = new QString(tr("Conductivity of Metal"));
++  t->array[0].item[3].tip = new QString(tr("Dielectric Loss Tangent"));
++  t->array[1].item[0].tip = new QString(tr("Frequency"));
++  t->array[2].item[0].tip = new QString(tr("Diameter of Conductor"));
++  t->array[2].item[1].tip = new QString(tr("Diameter of Wire (Conductor and Insulator)"));
++  t->array[2].item[2].tip = new QString(tr("Twists per Length in 1/m"));
++  t->array[2].item[3].tip = new QString(tr("Cable Length"));
++  t->array[3].item[0].tip = new QString(tr("Characteristic Impedance"));
++  t->array[3].item[1].tip = new QString(tr("Electrical Length"));
+ }
+ 
+ /* Creates a property item 'val' in a parameter category specified by
+@@ -1576,6 +1625,45 @@ void QucsTranscalc::slotCopyToClipBoard()
+     created++;
+   }
+ 
++  // create twisted pair schematic
++  else if (mode == ModeTwistedPair) {
++    transline * l = TransLineTypes[ModeTwistedPair].line;
++    s += "<Components>\n";
++    s += "  <Pac P1 1 90 150 -74 -26 1 1 \"1\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <Pac P2 1 270 150 18 -26 0 1 \"2\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <GND * 1 90 180 0 0 0 0>\n";
++    s += "  <GND * 1 270 180 0 0 0 0>\n";
++    s += "  <GND * 1 150 120 0 0 0 0>\n";
++    s += "  <GND * 1 210 120 0 0 0 0>\n";
++    s += "  <.SP SPTC1 1 90 240 0 51 0 0 ";
++    double freq = l->getProperty("Freq", UNIT_FREQ, FREQ_GHZ);
++    if (freq > 0) {
++      s += QStringLiteral("\"log\" 1 \"%1 GHz\" 1 \"%2 GHz\" 1 ").
++        arg(freq / 10).arg(freq * 10);
++    } else {
++      s += "\"lin\" 1 \"0 GHz\" 1 \"10 GHz\" 1 ";
++    }
++    s += "\"51\" 1 \"no\" 0 \"1\" 0 \"2\" 0>\n";
++    s += QStringLiteral("  <TWIST TPTC1 1 180 110 -26 -70 0 0 \"%1 mm\" 1 \"%2 mm\" 1 \"%3 mm\" 1 \"%4\" 0 \"%5\" 0 \"%6\" 0 \"%7\" 0 \"%8\" 0 \"26.85\" 0>\n").
++      arg(l->getProperty("d", UNIT_LENGTH, LENGTH_MM)).
++      arg(l->getProperty("D", UNIT_LENGTH, LENGTH_MM)).
++      arg(l->getProperty("L", UNIT_LENGTH, LENGTH_MM)).
++      arg(l->getProperty("Twists")).
++      arg(l->getProperty("Er")).
++      arg(l->getProperty("Mur")).
++      arg(1 / l->getProperty("Cond")).
++      arg(l->getProperty("Tand"));
++    s += "  <Eqn EqnTC1 1 240 260 -23 12 0 0 \"A=twoport(S,'S','A')\" 1 \"ZL=real(sqrt(A[1,2]/A[2,1]))\" 1 \"yes\" 0>\n";
++    s += "</Components>\n";
++    s += "<Wires>\n";
++    s += "  <90 100 150 100 \"\" 0 0 0 \"\">\n";
++    s += "  <90 100 90 120 \"\" 0 0 0 \"\">\n";
++    s += "  <210 100 270 100 \"\" 0 0 0 \"\">\n";
++    s += "  <270 100 270 120 \"\" 0 0 0 \"\">\n";
++    s += "</Wires>\n";
++    created++;
++  }
++
+   // put resulting transmission line schematic into clipboard
+   QClipboard *cb = QApplication::clipboard();
+   cb->setText(s);
+diff --git a/qucs-transcalc/qucstrans.h b/qucs-transcalc/qucstrans.h
+index aa715ed..92daf94 100644
+--- a/qucs-transcalc/qucstrans.h
++++ b/qucs-transcalc/qucstrans.h
+@@ -48,7 +48,7 @@ class transline;
+ 
+ // Current limit defintions.
+ #define MAX_TRANS_BOXES   4
+-#define MAX_TRANS_TYPES   7 //Number of transmission lines
++#define MAX_TRANS_TYPES   8 //Number of transmission lines
+ #define MAX_TRANS_RESULTS 7
+ 
+ // Types of transmission line properties.
+@@ -115,6 +115,7 @@ enum TransMode {
+   ModeCoaxial = 4,
+   ModeCoupledMicrostrip = 5,
+   ModeStripline = 6,
++  ModeTwistedPair = 7,
+   ModeNone
+ };
+ 
+diff --git a/qucs-transcalc/qucstrans_.qrc b/qucs-transcalc/qucstrans_.qrc
+index 7c87b8a..3ec6fce 100644
+--- a/qucs-transcalc/qucstrans_.qrc
++++ b/qucs-transcalc/qucstrans_.qrc
+@@ -7,6 +7,7 @@
+         <file>bitmaps/microstrip.png</file>
+         <file>bitmaps/stripline.png</file>
+         <file>bitmaps/rectwaveguide.png</file>
++        <file>bitmaps/twistedpair.png</file>
+         <file>bitmaps/big.qucs.xpm</file>
+     </qresource>
+ </RCC>
+diff --git a/qucs-transcalc/twistedpair.cpp b/qucs-transcalc/twistedpair.cpp
+new file mode 100644
+index 0000000..1d3b1af
+--- /dev/null
++++ b/qucs-transcalc/twistedpair.cpp
+@@ -0,0 +1,200 @@
++/*
++ * twistedpair.cpp - twisted pair class implementation
++ *
++ * Copyright (C) 2026 by the Qucs-S team
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or (at
++ * your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++/*
++ * The quasi-static model is taken from:
++ *   P. Lefferson, "Twisted Magnet Wire Transmission Line",
++ *   IEEE Transactions on Parts, Hybrids, and Packaging, vol. PHP-7, no. 4,
++ *   pp. 148-154, Dec. 1971.
++ */
++
++#include <algorithm>
++#include <cmath>
++
++#include "transline.h"
++#include "twistedpair.h"
++#include "units.h"
++
++static const double NEPER_TO_DB = 20.0 / log(10.0);
++
++twistedpair::twistedpair() : transline() {}
++
++twistedpair::~twistedpair() {}
++
++/*
++ * getProperties() - get and assign all parameters
++ */
++void twistedpair::getProperties() {
++  er     = getProperty("Er");
++  mur    = getProperty("Mur");
++  sigma  = getProperty("Cond");
++  tand   = getProperty("Tand");
++  f      = getProperty("Freq", UNIT_FREQ, FREQ_HZ);
++  d      = getProperty("d", UNIT_LENGTH, LENGTH_M);
++  D      = getProperty("D", UNIT_LENGTH, LENGTH_M);
++  twists = getProperty("Twists");
++  l      = getProperty("L", UNIT_LENGTH, LENGTH_M);
++  Z0     = getProperty("Z0", UNIT_RES, RES_OHM);
++  ang_l  = getProperty("Ang_l", UNIT_ANG, ANG_RAD);
++}
++
++/*
++ * pitchAngle() - angle between wire and cable axis in radians
++ */
++double twistedpair::pitchAngle(double diameter) {
++  return atan(twists * pi * diameter);
++}
++
++/*
++ * effectiveEr() - effective dielectric constant
++ *
++ * The empirical filling factor needs the pitch angle in degrees. The
++ * coefficient 0.0004 holds for common insulators, whereas 0.001 fits better
++ * for soft PTFE. The factor is limited to 1, because the field can't be more
++ * than completely inside the insulator.
++ */
++double twistedpair::effectiveEr(double diameter) {
++  const double theta = pitchAngle(diameter) * 180.0 / pi;
++  const double q     = std::min(1.0, 0.25 + 0.0004 * theta * theta);
++  return 1.0 + q * (er - 1.0);
++}
++
++/*
++ * impedance() - characteristic impedance
++ */
++double twistedpair::impedance(double inner, double outer) {
++  return ZF0 / pi / sqrt(effectiveEr(outer)) * acosh(outer / inner);
++}
++
++/*
++ * wireLength() - length of the untwisted wire per length of the cable
++ */
++double twistedpair::wireLength() {
++  return 1.0 / cos(pitchAngle(D));
++}
++
++/*
++ * conductorLosses() - losses per wire length in dB/m, current flows in a
++ * layer having the thickness of the skin depth
++ */
++double twistedpair::conductorLosses() {
++  const double outer = d / 2.0;
++  const double inner = std::max(0.0, outer - skin_depth());
++  const double area  = pi * (outer * outer - inner * inner);
++  return NEPER_TO_DB / (sigma * area * Z0);
++}
++
++/*
++ * dielectricLosses() - losses per wire length in dB/m
++ */
++double twistedpair::dielectricLosses() {
++  return NEPER_TO_DB * pi * f / C0 * sqrt(er_eff) * tand;
++}
++
++/*
++ * analyze() - analysis function
++ */
++void twistedpair::analyze() {
++  getProperties();
++
++  er_eff = effectiveEr(D);
++  Z0     = impedance(d, D);
++  /* electrical angle in radians */
++  ang_l = 2.0 * pi * f / C0 * sqrt(er_eff) * l * wireLength();
++
++  setProperty("Z0", Z0, UNIT_RES, RES_OHM);
++  setProperty("Ang_l", ang_l, UNIT_ANG, ANG_RAD);
++
++  show_results();
++}
++
++/*
++ * solveInsulatorDiameter() - find wire diameter for the desired impedance
++ *
++ * The effective dielectric constant depends on the diameter, too. So there
++ * is no closed solution.
++ */
++bool twistedpair::solveInsulatorDiameter() {
++  double low  = d; /* impedance is zero here */
++  double high = 2.0 * d;
++
++  for (int i = 0; impedance(d, high) < Z0; i++) {
++    if (i >= 50) {
++      return false;
++    }
++    low = high;
++    high *= 2.0;
++  }
++
++  for (int i = 0; i < 100; i++) {
++    const double middle = 0.5 * (low + high);
++    if (impedance(d, middle) < Z0) {
++      low = middle;
++    } else {
++      high = middle;
++    }
++  }
++  D = 0.5 * (low + high);
++  return true;
++}
++
++/*
++ * synthesize() - synthesis function
++ */
++int twistedpair::synthesize() {
++  getProperties();
++
++  if (!(Z0 > 0.0) || !(f > 0.0)) {
++    return -1;
++  }
++
++  if (isSelected("D")) {
++    if (!(d > 0.0) || !solveInsulatorDiameter()) {
++      return -1;
++    }
++    setProperty("D", D, UNIT_LENGTH, LENGTH_M);
++  } else {
++    d = D / cosh(Z0 * pi * sqrt(effectiveEr(D)) / ZF0);
++    setProperty("d", d, UNIT_LENGTH, LENGTH_M);
++  }
++
++  er_eff = effectiveEr(D);
++  /* calculate physical length */
++  l = ang_l * C0 / (2.0 * pi * f * sqrt(er_eff)) / wireLength();
++  setProperty("L", l, UNIT_LENGTH, LENGTH_M);
++
++  show_results();
++
++  return 0;
++}
++
++/*
++ * show_results() - show results
++ */
++void twistedpair::show_results() {
++  const double length = l * wireLength();
++
++  setResult(0, er_eff, "");
++  setResult(1, conductorLosses() * length, "dB");
++  setResult(2, dielectricLosses() * length, "dB");
++  setResult(3, pitchAngle(D) * 180.0 / pi, "Deg");
++}
+diff --git a/qucs-transcalc/twistedpair.h b/qucs-transcalc/twistedpair.h
+new file mode 100644
+index 0000000..ee5cd94
+--- /dev/null
++++ b/qucs-transcalc/twistedpair.h
+@@ -0,0 +1,56 @@
++/*
++ * twistedpair.h - twisted pair class definition
++ *
++ * Copyright (C) 2026 by the Qucs-S team
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or (at
++ * your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++#ifndef __TWISTEDPAIR_H
++#define __TWISTEDPAIR_H
++
++class twistedpair : public transline {
++public:
++  twistedpair();
++  ~twistedpair();
++
++  void analyze();
++  int synthesize();
++
++private:
++  double er;     /* dielectric constant of the insulator */
++  double tand;   /* dielectric loss tangent */
++  double d;      /* diameter of the conductor */
++  double D;      /* diameter of the wire, i.e. including the insulator */
++  double twists; /* number of twists per meter */
++  double l;      /* length of the cable */
++  double Z0;     /* characteristic impedance */
++  double ang_l;  /* electrical length in angle */
++  double er_eff; /* effective dielectric constant */
++
++  void getProperties();
++  double pitchAngle(double);
++  double effectiveEr(double);
++  double impedance(double, double);
++  double wireLength();
++  double conductorLosses();
++  double dielectricLosses();
++  bool solveInsulatorDiameter();
++  void show_results();
++};
++
++#endif /* __TWISTEDPAIR_H */
+-- 
+2.43.0
+

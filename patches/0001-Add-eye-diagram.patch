@@ -1,0 +1,858 @@
+From c30dd73aaa2718604fce4161d93f2470de6ac5a8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 18:32:00 +0000
+Subject: [PATCH] Add eye diagram
+
+Add a new diagram type that overlays consecutive sections of a transient
+waveform. It is based on the Cartesian diagram and shows two symbol periods.
+
+By default symbol period and phase are recovered from the threshold crossings
+of the first graph, so no additional input is needed. The symbol period and an
+additional time offset can also be set in the dialog. Non-equidistant time
+steps are supported. Zooming, manual limits, markers and legend work like in
+the Cartesian diagram.
+
+The file format of the existing diagrams doesn't change.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ TODO                            |   2 +-
+ qucs/bitmaps/svg/eye.svg        |   1 +
+ qucs/diagrams/CMakeLists.txt    |   4 +-
+ qucs/diagrams/diagram.cpp       |   4 +
+ qucs/diagrams/diagram.h         |   6 +-
+ qucs/diagrams/diagramdialog.cpp |  52 +++-
+ qucs/diagrams/diagramdialog.h   |   1 +
+ qucs/diagrams/diagrams.h        |   1 +
+ qucs/diagrams/eyediagram.cpp    | 413 ++++++++++++++++++++++++++++++++
+ qucs/diagrams/eyediagram.h      |  71 ++++++
+ qucs/module.cpp                 |   1 +
+ qucs/mouseactions.cpp           |  11 +-
+ qucs/qucs.qrc                   |   1 +
+ qucs/schematic.cpp              |   3 +-
+ qucs/schematic_file.cpp         |   1 +
+ 15 files changed, 559 insertions(+), 13 deletions(-)
+ create mode 100644 qucs/bitmaps/svg/eye.svg
+ create mode 100644 qucs/diagrams/eyediagram.cpp
+ create mode 100644 qucs/diagrams/eyediagram.h
+
+diff --git a/TODO b/TODO
+index f5a6986..2178f01 100644
+--- a/TODO
++++ b/TODO
+@@ -29,7 +29,7 @@ unfixed) have a look at the file BUGS.
+ 	- keeping input/output type of VHDL subcircuits based on VHDL files
+ - real library creation using VHDL (precompiled objects as well as
+   libraries)
+-- eye-diagram implementation
++	- eye-diagram implementation
+ - editing long property lines (multi-line inputs), e.g. for EDD device
+ - what about S-parameter file references in library elements?
+ - Verilog-HDL editor based on VHDL editor
+diff --git a/qucs/bitmaps/svg/eye.svg b/qucs/bitmaps/svg/eye.svg
+new file mode 100644
+index 0000000..bc7a2a9
+--- /dev/null
++++ b/qucs/bitmaps/svg/eye.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><path d="M10 8v110h110" style="fill:none;stroke:#000;stroke-width:3"/><path d="M14 30h16c18 0 24 64 42 64h48M14 94h16c18 0 24-64 42-64h48M14 30h106M14 94h106" style="fill:none;stroke:#00f;stroke-width:4"/></svg>
+diff --git a/qucs/diagrams/CMakeLists.txt b/qucs/diagrams/CMakeLists.txt
+index bbd52e1..cfb8d6b 100755
+--- a/qucs/diagrams/CMakeLists.txt
++++ b/qucs/diagrams/CMakeLists.txt
+@@ -9,6 +9,7 @@ curvediagram.h
+ diagram.h
+ diagramdialog.h
+ diagrams.h
++eyediagram.h
+ graph.h
+ legend.h
+ marker.h
+@@ -27,7 +28,8 @@ SET(DIAGRAMS_SRCS
+ curvediagram.cpp	graph.cpp		polardiagram.cpp	smithdiagram.cpp
+ diagram.cpp	       	marker.cpp		psdiagram.cpp		tabdiagram.cpp
+ diagramdialog.cpp	markerdialog.cpp	rect3ddiagram.cpp	timingdiagram.cpp
+-rectdiagram.cpp		truthdiagram.cpp        legend.cpp 
++rectdiagram.cpp		truthdiagram.cpp        legend.cpp
++eyediagram.cpp
+ )
+ 
+ SET(DIAGRAMS_MOC_HDRS
+diff --git a/qucs/diagrams/diagram.cpp b/qucs/diagrams/diagram.cpp
+index 8e55c72..201ad8e 100644
+--- a/qucs/diagrams/diagram.cpp
++++ b/qucs/diagrams/diagram.cpp
+@@ -1312,6 +1312,7 @@ QString Diagram::save() {
+ 
+     // save legend state
+     legend.save(s);
++    saveSettings(s);
+ 
+     s += "  </" + Name + ">";
+     return s;
+@@ -1463,6 +1464,9 @@ bool Diagram::load(const QString &Line, QTextStream *stream) {
+             legend.load(s);
+             continue;
+         }
++        if (loadSettings(s)) {
++            continue;
++        }
+ 
+         if (s.section(' ', 0, 0) == "<Mkr") {
+ 
+diff --git a/qucs/diagrams/diagram.h b/qucs/diagrams/diagram.h
+index 9e30118..bcd0160 100644
+--- a/qucs/diagrams/diagram.h
++++ b/qucs/diagrams/diagram.h
+@@ -144,7 +144,7 @@ public:
+   QString save();
+   bool    load(const QString&, QTextStream*);
+ 
+-  void getAxisLimits(Graph*);
++  virtual void getAxisLimits(Graph*);
+   void updateGraphData();
+   void loadGraphData(const QString&);
+   void recalcGraphData();
+@@ -193,6 +193,10 @@ protected:
+ 
+   virtual void calcData(Graph*);
+ 
++  // Additional lines for properties that only one type of diagram has.
++  virtual void saveSettings(QString&) const {}
++  virtual bool loadSettings(const QString&) { return false; }
++
+   QTransform pointTransform; // Transform between Qucs-S logical coordinates and diagram (logical) point coordinates.
+   QTransform valueTransform; // Transform between diagram point coordinates and diagram values.
+ 
+diff --git a/qucs/diagrams/diagramdialog.cpp b/qucs/diagrams/diagramdialog.cpp
+index b284301..febb5d3 100644
+--- a/qucs/diagrams/diagramdialog.cpp
++++ b/qucs/diagrams/diagramdialog.cpp
+@@ -22,12 +22,14 @@
+ #include "diagramdialog.h"
+ #include "extsimkernels/spicecompat.h"
+ #include "main.h"
++#include "eyediagram.h"
+ #include "misc.h"
+ #include "qucs.h"
+ #include "rect3ddiagram.h"
+ #include "schematic.h"
+ #include "settings.h"
+ 
++#include <algorithm>
+ #include <assert.h>
+ #include <cmath>
+ 
+@@ -133,7 +135,8 @@ DiagramDialog::DiagramDialog(Diagram *d, QWidget *parent, Graph *currentGraph)
+   ValDouble->setLocale(QLocale::C);
+ 
+   QString NameY, NameZ;
+-  if ((Diag->Name == "Rect") || (Diag->Name == "Curve")) {
++  if ((Diag->Name == "Rect") || (Diag->Name == "Curve") ||
++      (Diag->Name == "Eye")) {
+     NameY = tr("left Axis");
+     NameZ = tr("right Axis");
+   } else if (Diag->Name == "Polar") {
+@@ -289,7 +292,8 @@ DiagramDialog::DiagramDialog(Diagram *d, QWidget *parent, Graph *currentGraph)
+             &DiagramDialog::slotSetThickness);
+ 
+     if ((Diag->Name == "Rect") || (Diag->Name == "PS") ||
+-        (Diag->Name == "SP") || (Diag->Name == "Curve")) {
++        (Diag->Name == "SP") || (Diag->Name == "Curve") ||
++        (Diag->Name == "Eye")) {
+       Label4 = new QLabel(tr("y-Axis:"));
+       Box2Layout->addWidget(Label4);
+       Label4->setEnabled(false);
+@@ -530,7 +534,8 @@ DiagramDialog::DiagramDialog(Diagram *d, QWidget *parent, Graph *currentGraph)
+     WhiteBackground->setChecked(Diag->whiteBackground);
+ 
+     // Enable legend
+-    if (Diag->Name == "Rect" || Diag->Name.left(6) == "Rect3D") {
++    if (Diag->Name == "Rect" || Diag->Name == "Eye" ||
++        Diag->Name.left(6) == "Rect3D") {
+       ShowLegend = new QCheckBox(tr("show legend"), Tab2);
+       gp->addWidget(ShowLegend, Row, 0);
+       Row++;
+@@ -692,6 +697,30 @@ DiagramDialog::DiagramDialog(Diagram *d, QWidget *parent, Graph *currentGraph)
+     } else
+       GridLogX = GridLogY = GridLogZ = 0;
+ 
++    if (Diag->Name == "Eye") {
++      EyeDiagram *eye = static_cast<EyeDiagram *>(Diag);
++
++      gp->addWidget(new QLabel(tr("Symbol period in s:"), Tab2), Row, 0);
++      symbolPeriod = new QLineEdit(Tab2);
++      symbolPeriod->setValidator(ValDouble);
++      symbolPeriod->setPlaceholderText(
++          tr("automatic (%1)").arg(QString::number(eye->usedPeriod())));
++      symbolPeriod->setToolTip(tr("Leave empty to recover the symbol period "
++                                  "from the first graph."));
++      if (eye->symbolPeriod > 0.0) {
++        symbolPeriod->setText(QString::number(eye->symbolPeriod, 'g', 12));
++      }
++      gp->addWidget(symbolPeriod, Row, 1);
++      Row++;
++
++      gp->addWidget(new QLabel(tr("Time offset in s:"), Tab2), Row, 0);
++      timeOffset = new QLineEdit(Tab2);
++      timeOffset->setValidator(ValDouble);
++      timeOffset->setText(QString::number(eye->timeOffset, 'g', 12));
++      gp->addWidget(timeOffset, Row, 1);
++      Row++;
++    }
++
+     t->addTab(Tab2, tr("Properties"));
+ 
+     // Tab #3 - Limits
+@@ -887,7 +916,7 @@ DiagramDialog::DiagramDialog(Diagram *d, QWidget *parent, Graph *currentGraph)
+       axisZ->setEnabled(false);
+     }
+     if (Diag->Name.left(4) != "Rect") // cartesian 2D and 3D
+-      if (Diag->Name != "Curve") {
++      if (Diag->Name != "Curve" && Diag->Name != "Eye") {
+         axisX->setEnabled(false);
+         startY->setEnabled(false);
+         startZ->setEnabled(false);
+@@ -1689,6 +1718,18 @@ void DiagramDialog::slotApply() {
+         changed = true;
+       }
+ 
++    // for "Eye"
++    if (symbolPeriod && timeOffset) {
++      EyeDiagram *eye = static_cast<EyeDiagram *>(Diag);
++      const double newPeriod = std::max(0.0, symbolPeriod->text().toDouble());
++      const double newOffset = timeOffset->text().toDouble();
++      if (eye->symbolPeriod != newPeriod || eye->timeOffset != newOffset) {
++        eye->symbolPeriod = newPeriod;
++        eye->timeOffset = newOffset;
++        changed = true;
++      }
++    }
++
+   } // of "if(Diag->Name != "Tab")"
+ 
+   qDeleteAll(Diag->Graphs);
+@@ -2338,7 +2379,8 @@ void DiagramDialog::updateGraphListItem(int row) {
+     // Column 4: y-Axis (if applicable)
+     QString axisName = "";
+     if (yAxisBox) {
+-      if ((Diag->Name == "Rect") || (Diag->Name == "Curve")) {
++      if ((Diag->Name == "Rect") || (Diag->Name == "Curve") ||
++          (Diag->Name == "Eye")) {
+         axisName = (g->yAxisNo == 0) ? tr("left") : tr("right");
+       } else if (Diag->Name == "PS" || Diag->Name == "SP") {
+         axisName = (g->yAxisNo == 0) ? tr("smith") : tr("polar");
+diff --git a/qucs/diagrams/diagramdialog.h b/qucs/diagrams/diagramdialog.h
+index bec9cbd..0f3e1dd 100644
+--- a/qucs/diagrams/diagramdialog.h
++++ b/qucs/diagrams/diagramdialog.h
+@@ -171,6 +171,7 @@ private:
+   QLineEdit   *startY, *stepY, *stopY;
+   QLineEdit   *startZ, *stepZ, *stopZ;
+   QLineEdit   *rotationX, *rotationY, *rotationZ;
++  QLineEdit   *symbolPeriod = nullptr, *timeOffset = nullptr; // eye diagram
+   QLabel      *GridLabel1, *GridLabel2, *Label1, *Label2, *Label3, *Label4,
+               *NotationLabel;
+   QLabel      *thicknessLabel, *precisionLabel;
+diff --git a/qucs/diagrams/diagrams.h b/qucs/diagrams/diagrams.h
+index d6a6de6..e87d4e3 100644
+--- a/qucs/diagrams/diagrams.h
++++ b/qucs/diagrams/diagrams.h
+@@ -29,6 +29,7 @@
+ #include "psdiagram.h"
+ #include "rect3ddiagram.h"
+ #include "curvediagram.h"
++#include "eyediagram.h"
+ #include "timingdiagram.h"
+ #include "truthdiagram.h"
+ 
+diff --git a/qucs/diagrams/eyediagram.cpp b/qucs/diagrams/eyediagram.cpp
+new file mode 100644
+index 0000000..9bb96f2
+--- /dev/null
++++ b/qucs/diagrams/eyediagram.cpp
+@@ -0,0 +1,413 @@
++/***************************************************************************
++                              eyediagram.cpp
++                             ----------------
++    begin                : Sun Dec 27 2026
++    copyright            : (C) 2026 by the Qucs-S team
++ ***************************************************************************/
++
++/***************************************************************************
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ ***************************************************************************/
++
++/*!
++  \class EyeDiagram
++  \brief The EyeDiagram class implements the eye diagram for digital signals
++*/
++
++#if HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include "eyediagram.h"
++
++#include <QRegularExpression>
++
++#include <algorithm>
++#include <cmath>
++
++namespace {
++
++// Same rule as in RectDiagram: keep the sign of real numbers, use the
++// magnitude of complex ones.
++double realValue(const double* y) {
++  return (std::fabs(y[1]) > 1e-250) ? std::hypot(y[0], y[1]) : y[0];
++}
++
++// Clips a line to the rectangle (0, 0)-(w, h), Liang-Barsky algorithm.
++// Returns false if no part of the line is visible.
++bool clipLine(QPointF& a, QPointF& b, double w, double h) {
++  const double dx   = b.x() - a.x();
++  const double dy   = b.y() - a.y();
++  const double p[4] = {-dx, dx, -dy, dy};
++  const double q[4] = {a.x(), w - a.x(), a.y(), h - a.y()};
++  double first = 0.0, last = 1.0;
++
++  for (int i = 0; i < 4; i++) {
++    if (p[i] == 0.0) { // parallel to this border
++      if (q[i] < 0.0) {
++        return false;
++      }
++      continue;
++    }
++    const double r = q[i] / p[i];
++    if (p[i] < 0.0) {
++      first = std::max(first, r);
++    } else {
++      last = std::min(last, r);
++    }
++  }
++  if (first > last) {
++    return false;
++  }
++
++  const QPointF start = a;
++  if (last < 1.0) {
++    b = start + last * QPointF(dx, dy);
++  }
++  if (first > 0.0) {
++    a = start + first * QPointF(dx, dy);
++  }
++  return true;
++}
++
++} // namespace
++
++EyeDiagram::EyeDiagram(int _cx, int _cy) : RectDiagram(_cx, _cy) {
++  Name         = "Eye";
++  symbolPeriod = 0.0; // automatic
++  timeOffset   = 0.0;
++  period       = 0.5;
++  startTime    = 0.0;
++}
++
++EyeDiagram::~EyeDiagram() {}
++
++// ------------------------------------------------------------
++// Also used to place markers, so any time is folded into the visible window.
++void EyeDiagram::calcCoordinate(const double* xD, const double* yD,
++                                const double* zD, float* px, float* py,
++                                Axis const* pa) const {
++  const double length = windowLength();
++  const double left   = std::min(xAxis.low, xAxis.up);
++  double x            = std::fmod(*xD - startTime - left, length);
++  if (x < 0.0) {
++    x += length;
++  }
++  x += left;
++  RectDiagram::calcCoordinate(&x, yD, zD, px, py, pa);
++}
++
++// ------------------------------------------------------------
++std::vector<double> EyeDiagram::findCrossings(const double* time,
++                                              const double* values, int count) {
++  std::vector<double> crossings;
++  double low = INFINITY, high = -INFINITY;
++  for (int i = 0; i < count; i++) {
++    const double y = realValue(values + 2 * i);
++    if (std::isfinite(y)) {
++      low  = std::min(low, y);
++      high = std::max(high, y);
++    }
++  }
++  if (!(high > low)) {
++    return crossings;
++  }
++
++  // The hysteresis avoids multiple crossings caused by noise or ringing.
++  const double threshold  = 0.5 * (low + high);
++  const double hysteresis = 0.1 * (high - low);
++
++  int state        = 0; // -1: low, 1: high, 0: not known yet
++  bool pending     = false;
++  double candidate = 0.0;
++  for (int i = 0; i < count; i++) {
++    const double y = realValue(values + 2 * i) - threshold;
++    if (i > 0) {
++      const double yOld = realValue(values + 2 * (i - 1)) - threshold;
++      if ((yOld < 0.0) != (y < 0.0)) {
++        candidate = time[i - 1] + (time[i] - time[i - 1]) * yOld / (yOld - y);
++        pending   = true;
++      }
++    }
++
++    const int newState = (y > hysteresis) ? 1 : ((y < -hysteresis) ? -1 : 0);
++    if (newState != 0 && newState != state) {
++      if (state != 0 && pending) {
++        crossings.push_back(candidate);
++      }
++      state   = newState;
++      pending = false;
++    }
++  }
++  return crossings;
++}
++
++// ------------------------------------------------------------
++bool EyeDiagram::recoverClock(const std::vector<double>& crossings,
++                              double& period, double& phase) {
++  if (crossings.size() < 3) {
++    return false;
++  }
++
++  std::vector<double> intervals;
++  for (std::size_t i = 1; i < crossings.size(); i++) {
++    intervals.push_back(crossings[i] - crossings[i - 1]);
++  }
++
++  // The shortest intervals are single symbols, average them to get a first
++  // estimation.
++  const double shortest = *std::min_element(intervals.begin(), intervals.end());
++  if (!(shortest > 0.0)) {
++    return false;
++  }
++  double sum = 0.0;
++  int number = 0;
++  for (double interval : intervals) {
++    if (interval < 1.5 * shortest) {
++      sum += interval;
++      number++;
++    }
++  }
++  double estimate = sum / number;
++
++  // Number the crossings by symbols and perform a linear regression. Repeat
++  // it, because a better period may change the numbering.
++  for (int pass = 0; pass < 3; pass++) {
++    std::vector<double> index(1, 0.0);
++    for (double interval : intervals) {
++      index.push_back(index.back() +
++                      std::max(1.0, std::round(interval / estimate)));
++    }
++
++    double meanIndex = 0.0, meanTime = 0.0;
++    for (std::size_t i = 0; i < index.size(); i++) {
++      meanIndex += index[i];
++      meanTime += crossings[i] - crossings[0]; // keep the precision
++    }
++    meanIndex /= double(index.size());
++    meanTime /= double(index.size());
++
++    double covariance = 0.0, variance = 0.0;
++    for (std::size_t i = 0; i < index.size(); i++) {
++      const double d = index[i] - meanIndex;
++      covariance += d * (crossings[i] - crossings[0] - meanTime);
++      variance += d * d;
++    }
++    estimate = covariance / variance;
++    phase    = crossings[0] + meanTime - estimate * meanIndex;
++  }
++
++  period = estimate;
++  return std::isfinite(period) && period > 0.0;
++}
++
++// ------------------------------------------------------------
++double EyeDiagram::recoverPhase(const std::vector<double>& crossings,
++                                double period) {
++  // Circular mean, because crossings scatter around the symbol border.
++  double re = 0.0, im = 0.0;
++  for (double t : crossings) {
++    const double angle = 2.0 * M_PI * std::fmod(t, period) / period;
++    re += std::cos(angle);
++    im += std::sin(angle);
++  }
++  return std::atan2(im, re) / (2.0 * M_PI) * period;
++}
++
++// ------------------------------------------------------------
++/*!
++   Determines symbol period and start of the first window. The eyes are
++   centred, i.e. the crossings lie at 0.5 and 1.5 symbol periods.
++*/
++void EyeDiagram::updateTimeBase(const Graph* g) {
++  const DataX* pD = g->axis(0);
++  const int count = pD->count;
++  const std::vector<double> crossings =
++      findCrossings(pD->Points, g->cPointsY, count);
++
++  double phase = 0.0;
++  if (symbolPeriod > 0.0) {
++    period = symbolPeriod;
++    if (!crossings.empty()) {
++      phase = recoverPhase(crossings, period);
++    } else {
++      phase = pD->Points[0] + 0.5 * period;
++    }
++  } else if (!recoverClock(crossings, period, phase)) {
++    // No clock found: show the whole waveform.
++    period = 0.5 * (pD->Points[count - 1] - pD->Points[0]);
++    if (!std::isfinite(period) || period <= 0.0) {
++      period = 0.5;
++    }
++    phase = pD->Points[0] + 0.5 * period;
++  }
++  startTime = phase - 0.5 * period - timeOffset;
++}
++
++// ------------------------------------------------------------
++void EyeDiagram::getAxisLimits(Graph* pg) {
++  // The first graph with valid data defines the time base of all graphs in
++  // order to preserve the delay between them.
++  for (const Graph* g : std::as_const(Graphs)) {
++    if (g->cPointsY && g->axis(0) && g->axis(0)->count > 0) {
++      if (g == pg) {
++        updateTimeBase(g);
++      }
++      break;
++    }
++  }
++
++  Diagram::getAxisLimits(pg);
++  if (pg->axis(0)) {
++    xAxis.min = 0.0;
++    xAxis.max = windowLength();
++  }
++}
++
++// ------------------------------------------------------------
++/*!
++   Calculates the screen coordinates of all sections of the waveform. If the
++   visible time range is longer than two symbol periods, the sections overlap.
++*/
++void EyeDiagram::calcData(Graph* g) {
++  if (!g->cPointsY || g->numAxes() < 1) {
++    return;
++  }
++
++  const int count      = g->axis(0)->count;
++  const double* time   = g->axis(0)->Points;
++  const double* values = g->cPointsY;
++  const Axis* pa       = (g->yAxisNo == 0) ? &yAxis : &zAxis;
++  const bool symbols   = g->Style >= GRAPHSTYLE_STAR;
++
++  int Size = 2 * count * g->countY + 10;
++  g->resizeScrPoints(Size);
++  auto p     = g->begin();
++  auto p_end = g->begin() + (Size - 9); // limit of buffer
++  p->setStrokeEnd();
++  ++p;
++
++  const double length = windowLength();
++  const double left   = std::min(xAxis.low, xAxis.up);
++  const double right  = std::max(xAxis.low, xAxis.up);
++
++  // A window without at least one sample makes no sense. It would only waste
++  // time and memory if the user enters a much too small symbol period.
++  const double firstWindow =
++      count > 0 ? std::floor((time[0] - startTime - right) / length) : 0.0;
++  const double lastWindow =
++      count > 0 ? std::ceil((time[count - 1] - startTime - left) / length)
++                : -1.0;
++  const bool valid = lastWindow - firstWindow <= double(count) + 4.0;
++
++  const auto toScreen = [&](int i, double shift) {
++    const double x = time[i] - shift;
++    float px, py;
++    RectDiagram::calcCoordinate(&x, values + 2 * i, nullptr, &px, &py, pa);
++    return QPointF(px, py);
++  };
++  const auto addPoint = [&](const QPointF& point, int i) {
++    FIT_MEMORY_SIZE; // need to enlarge memory block ?
++    p->setScr(float(point.x()), float(point.y()));
++    p->setIndep(time[i]);
++    ++p;
++  };
++
++  for (int branch = g->countY; branch > 0; branch--) {
++    bool empty = true; // nothing drawn for this branch yet ?
++    int start  = 0;    // first sample that may belong to the window
++
++    for (double w = firstWindow; valid && w <= lastWindow; w += 1.0) {
++      const double shift = startTime + w * length;
++      while (start + 1 < count && time[start + 1] < shift + left) {
++        start++;
++      }
++
++      if (symbols) {
++        for (int i = start; i < count && time[i] <= shift + right; i++) {
++          const QPointF point = toScreen(i, shift);
++          if (insideDiagram(float(point.x()), float(point.y()))) {
++            addPoint(point, i);
++          }
++        }
++        continue;
++      }
++
++      bool penDown = false;
++      for (int i = start; i + 1 < count && time[i] <= shift + right; i++) {
++        QPointF a         = toScreen(i, shift);
++        const QPointF end = toScreen(i + 1, shift);
++        QPointF b         = end;
++        if (!clipLine(a, b, x2, y2)) {
++          penDown = false;
++          continue;
++        }
++        if (!penDown) {
++          if (!empty) {
++            FIT_MEMORY_SIZE;
++            p->setStrokeEnd();
++            ++p;
++          }
++          addPoint(a, i);
++          empty = false;
++        }
++        addPoint(b, i + 1);
++        penDown = (b == end);
++      }
++    }
++
++    FIT_MEMORY_SIZE;
++    p->setBranchEnd();
++    ++p;
++    values += 2 * count;
++  }
++  p->setGraphEnd();
++}
++
++// ------------------------------------------------------------
++void EyeDiagram::saveSettings(QString& s) const {
++  s += QStringLiteral("  <eye period=\"%1\" offset=\"%2\"/>\n")
++           .arg(symbolPeriod, 0, 'g', 12)
++           .arg(timeOffset, 0, 'g', 12);
++}
++
++// ------------------------------------------------------------
++bool EyeDiagram::loadSettings(const QString& s) {
++  static const QRegularExpression rx(
++      "^<eye period=\"([^\"]*)\" offset=\"([^\"]*)\"/>$");
++  const QRegularExpressionMatch match = rx.match(s);
++  if (!match.hasMatch()) {
++    return false;
++  }
++
++  bool periodOk, offsetOk;
++  const double newPeriod = match.captured(1).toDouble(&periodOk);
++  const double newOffset = match.captured(2).toDouble(&offsetOk);
++  if (!periodOk || !offsetOk || newPeriod < 0.0) {
++    return false;
++  }
++  symbolPeriod = newPeriod;
++  timeOffset   = newOffset;
++  return true;
++}
++
++// ------------------------------------------------------------
++Diagram* EyeDiagram::newOne() {
++  return new EyeDiagram();
++}
++
++// ------------------------------------------------------------
++Element* EyeDiagram::info(QString& Name, char*& BitmapFile, bool getNewOne) {
++  Name       = QObject::tr("Eye Diagram");
++  BitmapFile = (char*)"eye";
++
++  if (getNewOne) {
++    return new EyeDiagram();
++  }
++  return 0;
++}
+diff --git a/qucs/diagrams/eyediagram.h b/qucs/diagrams/eyediagram.h
+new file mode 100644
+index 0000000..81b00ea
+--- /dev/null
++++ b/qucs/diagrams/eyediagram.h
+@@ -0,0 +1,71 @@
++/***************************************************************************
++                               eyediagram.h
++                              --------------
++    begin                : Sun Dec 27 2026
++    copyright            : (C) 2026 by the Qucs-S team
++ ***************************************************************************/
++
++/***************************************************************************
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ ***************************************************************************/
++
++#ifndef EYEDIAGRAM_H
++#define EYEDIAGRAM_H
++
++#include "rectdiagram.h"
++
++#include <vector>
++
++/*!
++  \brief Overlays consecutive sections of a transient waveform.
++
++  The x-axis spans two symbol periods. The symbol period is either given by
++  the user or recovered from the threshold crossings of the first graph.
++*/
++class EyeDiagram : public RectDiagram {
++public:
++  EyeDiagram(int _cx = 0, int _cy = 0);
++  ~EyeDiagram();
++
++  Diagram* newOne() override;
++  static Element* info(QString&, char*&, bool getNewOne = false);
++
++  void calcCoordinate(const double*, const double*, const double*, float*,
++                      float*, Axis const*) const override;
++  void getAxisLimits(Graph*) override;
++
++  /// Symbol period actually used for drawing
++  double usedPeriod() const { return period; }
++
++  double symbolPeriod; ///< user-defined symbol period, 0 means "automatic"
++  double timeOffset;   ///< additional shift of the eye along the x-axis
++
++  /// Times at which the waveform passes the middle between its extreme values
++  static std::vector<double> findCrossings(const double* time,
++                                           const double* values, int count);
++  /// Fits an equidistant time grid to the crossings
++  static bool recoverClock(const std::vector<double>& crossings, double& period,
++                           double& phase);
++  /// Mean position of the crossings within a symbol of known period
++  static double recoverPhase(const std::vector<double>& crossings,
++                             double period);
++
++protected:
++  void calcData(Graph*) override;
++  void saveSettings(QString&) const override;
++  bool loadSettings(const QString&) override;
++
++private:
++  void updateTimeBase(const Graph*);
++  double windowLength() const { return 2.0 * period; }
++
++  double period;    // symbol period in use
++  double startTime; // time that is mapped to x = 0
++};
++
++#endif
+diff --git a/qucs/module.cpp b/qucs/module.cpp
+index 7631b67..f41e35a 100644
+--- a/qucs/module.cpp
++++ b/qucs/module.cpp
+@@ -582,6 +582,7 @@ void Module::registerModules (void) {
+   REGISTER_DIAGRAM_1 (Rect3DDiagram);
+   REGISTER_DIAGRAM_1 (CurveDiagram);
+   REGISTER_DIAGRAM_1 (TimingDiagram);
++  REGISTER_DIAGRAM_1 (EyeDiagram);
+   REGISTER_DIAGRAM_1 (TruthDiagram);
+ 
+   // equations
+diff --git a/qucs/mouseactions.cpp b/qucs/mouseactions.cpp
+index e37398f..731c9cd 100644
+--- a/qucs/mouseactions.cpp
++++ b/qucs/mouseactions.cpp
+@@ -765,12 +765,13 @@ void MouseActions::rightPressMenu(Schematic *Doc, QMouseEvent *Event, float fX,
+                 Diagram* diagram = static_cast<Diagram*>(focusElement);
+ 
+                 // Only show reset limits action if one or more axis is not autoscaled.
+-                if (diagram->Name == "Rect" &&
++                if ((diagram->Name == "Rect" || diagram->Name == "Eye") &&
+                     (!diagram->xAxis.autoScale || !diagram->yAxis.autoScale || !diagram->zAxis.autoScale)) {
+                     ComponentMenu->addAction(QucsMain->resetDiagramLimits);
+                 }
+                 // add legend toggle for Cartesian diagrams
+-                if (diagram->Name == "Rect" || diagram->Name.left(6) == "Rect3D") {
++                if (diagram->Name == "Rect" || diagram->Name == "Eye" ||
++                    diagram->Name.left(6) == "Rect3D") {
+                     QAction* legendAction = ComponentMenu->addAction(QObject::tr("Show Legend"));
+                     legendAction->setCheckable(true);
+                     legendAction->setChecked(diagram->getLegend()->isVisible());
+@@ -1018,7 +1019,8 @@ void MouseActions::MPressSelect(Schematic *Doc, QMouseEvent *Event, float fX, fl
+         case isDiagramResize: // resize diagram ?
+             if (((Diagram *) focusElement)->Name.left(4) != "Rect")
+                 if (((Diagram *) focusElement)->Name.at(0) != 'T')
+-                    if (((Diagram *) focusElement)->Name != "Curve")
++                    if (((Diagram *) focusElement)->Name != "Curve" &&
++                        ((Diagram *) focusElement)->Name != "Eye")
+                         isMoveEqual = true; // diagram must be square
+ 
+             focusElement->Type = isDiagram;
+@@ -1421,7 +1423,8 @@ void MouseActions::MPressSetLimits(Schematic *Doc, QMouseEvent*, float fX, float
+     for (Diagram* diagram : *Doc->a_Diagrams) {
+         // BUG: Obtaining the diagram type by name is marked as a bug elsewhere (to be solved separately).
+         // TODO: Currently only rectangular diagrams are supported.
+-        if (diagram->getSelected(fX, fY) && diagram->Name == "Rect") {
++        if (diagram->getSelected(fX, fY) &&
++            (diagram->Name == "Rect" || diagram->Name == "Eye")) {
+             qDebug() << "In a rectangular diagram, setting up for area selection.";
+ 
+             // cx and cy are the adjusted points of the diagram's bottom left hand corner.
+diff --git a/qucs/qucs.qrc b/qucs/qucs.qrc
+index f209940..610920a 100644
+--- a/qucs/qucs.qrc
++++ b/qucs/qucs.qrc
+@@ -56,6 +56,7 @@
+         <file>bitmaps/svg/curve.svg</file>
+         <file>bitmaps/svg/truth.svg</file>
+         <file>bitmaps/svg/timing.svg</file>
++        <file>bitmaps/svg/eye.svg</file>
+         <file>bitmaps/svg/line.svg</file>
+         <file>bitmaps/svg/arrow.svg</file>
+         <file>bitmaps/svg/text.svg</file>
+diff --git a/qucs/schematic.cpp b/qucs/schematic.cpp
+index 396a87b..ae06323 100644
+--- a/qucs/schematic.cpp
++++ b/qucs/schematic.cpp
+@@ -760,7 +760,8 @@ void Schematic::contentsMouseMoveEvent(QMouseEvent *Event)
+     for (Diagram* diagram : *a_Diagrams) {
+         // BUG: Obtaining the diagram type by name is marked as a bug elsewhere (to be solved separately).
+         // TODO: Currently only rectangular diagrams are supported.
+-        if (diagram->getSelected(xpos, ypos) && diagram->Name == "Rect") {
++        if (diagram->getSelected(xpos, ypos) &&
++            (diagram->Name == "Rect" || diagram->Name == "Eye")) {
+             bool hasY1, hasY2 = false;
+             for (auto graph: std::as_const(diagram->Graphs)) {
+                 hasY1 |= graph->yAxisNo == 0;
+diff --git a/qucs/schematic_file.cpp b/qucs/schematic_file.cpp
+index 5f049a7..52db3da 100644
+--- a/qucs/schematic_file.cpp
++++ b/qucs/schematic_file.cpp
+@@ -1105,6 +1105,7 @@ bool Schematic::loadDiagrams(QTextStream *stream, std::list<Diagram*> *List)
+     else if(cstr == "<Rect3D") d = new Rect3DDiagram();
+     else if(cstr == "<Curve") d = new CurveDiagram();
+     else if(cstr == "<Time") d = new TimingDiagram();
++    else if(cstr == "<Eye") d = new EyeDiagram();
+     else if(cstr == "<Truth") d = new TruthDiagram();
+     else {
+       QMessageBox::critical(nullptr, QObject::tr("Error"),
+-- 
+2.43.0
+

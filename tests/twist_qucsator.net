@@ -1,0 +1,5 @@
+Pac:P1 a gnd Num="1" Z="50 Ohm" P="0 dBm" f="1 GHz"
+Pac:P2 b gnd Num="2" Z="50 Ohm" P="0 dBm" f="1 GHz"
+TWIST:T1 a b gnd gnd d="0.5 mm" D="0.900003 mm" L="2000 mm" T="80" er="2.3" mur="1" rho="1.72414e-08" tand="0.0004" Temp="26.85"
+.SP:SP1 Type="const" Values="[100 MHz]" Noise="no"
+Eqn:E1 A="twoport(S,'S','A')" ZL="real(sqrt(A[1,2]/A[2,1]))" Export="yes"
