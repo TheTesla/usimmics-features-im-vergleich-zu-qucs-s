@@ -4,7 +4,8 @@ Stand: 27.12.2026, Qucs-S `current` (Commit `d81bc7a`).
 
 **Methode:** Die [veröffentlichte Featureliste](https://qucsstudio.de/features/) und die
 mitgelieferte Dokumentation von uSimmics wurden mit dem Quellcode von Qucs-S
-verglichen. Die Liste kann deshalb Lücken haben.
+verglichen. Später kam das laufende Programm hinzu (siehe
+[Abgleich](abgleich_usimmics.md)). Die Liste kann trotzdem Lücken haben.
 
 ## In Qucs-S nicht gefunden
 
@@ -12,9 +13,11 @@ verglichen. Die Liste kann deshalb Lücken haben.
 |---|---|
 | Augendiagramm | Patch 1 |
 | Twisted Pair im Leitungsrechner | Patch 2 |
-| Schlitzleitung, gekoppelte Koplanar- und Streifenleitung, beliebige Leitungsquerschnitte | offen |
-| Rechner für Spulen, Kondensatoren und Hohlraumresonatoren | offen |
-| Diplexer-Synthese | offen |
+| Schlitzleitung, gekoppelte Koplanar- und Streifenleitung | Patch 3 |
+| Beliebige Leitungsquerschnitte | offen |
+| Rechner für Spulen, Kondensatoren und Hohlraumresonatoren | Patch 4 |
+| Diplexer- und Triplexer-Synthese | Patch 6 |
+| Legendre-Filter, inverse Tschebyscheff-Filter, gekoppelte LC-Resonatoren | Patch 6 |
 | Messgerätesteuerung (GPIB, RS-232) | offen |
 | Periodisch eingeschwungener Zustand | offen, Arbeit am Simulator |
 | Großsignal-AC und Rauschen bei Harmonic Balance | offen, Arbeit am Simulator |

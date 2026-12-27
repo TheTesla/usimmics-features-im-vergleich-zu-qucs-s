@@ -1,0 +1,48 @@
+From 4a5b338f06b42f3900a0cafd66ea3488615d7e95 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 19:41:10 +0000
+Subject: [PATCH] TWIST: use pitch angle in degrees
+
+The empirical filling factor of Lefferson's formula expects the angle in
+degrees. Using radians, the twist had almost no influence on impedance and
+effective dielectric constant. Also avoid NaN for an untwisted pair.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ src/components/twistedpair.cpp | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/src/components/twistedpair.cpp b/src/components/twistedpair.cpp
+index 32b4832..ff893fc 100644
+--- a/src/components/twistedpair.cpp
++++ b/src/components/twistedpair.cpp
+@@ -139,7 +139,7 @@ nr_double_t twistedpair::calcLength (void) {
+   nr_double_t l  = getPropertyDouble ("L");
+   nr_double_t T  = getPropertyDouble ("T");
+   nr_double_t D  = getPropertyDouble ("D");
+-  len = l * T * pi * D * qucs::sqrt (1 + 1 / sqr (T * pi * D));
++  len = l * qucs::sqrt (1 + sqr (T * pi * D));
+   return len;
+ }
+ 
+@@ -150,13 +150,15 @@ void twistedpair::calcPropagation (nr_double_t frequency) {
+   nr_double_t T  = getPropertyDouble ("T");
+ 
+   nr_double_t q, p;
+-  p = qucs::atan (T * pi * D);
+-  q = 0.25 + 0.001 * p * p;  // soft PTFE
+-  q = 0.25 + 0.0004 * p * p; // usual
++  // the empirical filling factor needs the pitch angle in degrees
++  p = rad2deg (qucs::atan (T * pi * D));
++  q = 0.25 + 0.0004 * p * p; // usual, 0.001 for soft PTFE
++  // field can't be more than completely inside the insulator
++  if (q > 1.0) q = 1.0;
+   ereff = 1.0 + q * (er - 1.0);
+   zl = Z0 / pi / qucs::sqrt (ereff) * qucs::acosh (D / d);
+   beta = 2 * pi * frequency / C0 * qucs::sqrt (ereff);
+-  angle = rad2deg (p);
++  angle = p;
+   alpha = calcLoss (frequency);
+ }
+ 

@@ -1,7 +1,7 @@
-From dc1f89e2221b95b099b6da305d1741120f2f1978 Mon Sep 17 00:00:00 2001
+From 0d410a101b4c93e0c775aaae2e4902f47a2435b2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 27 Dec 2026 18:23:26 +0000
-Subject: [PATCH] Transcalc: add twisted pair transmission line
+Subject: [PATCH 2/6] Transcalc: add twisted pair transmission line
 
 Add analysis and synthesis of twisted pair cables to the transmission line
 calculator. The quasi-static model by P. Lefferson (1971) yields effective
@@ -26,7 +26,7 @@ Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
  create mode 100644 qucs-transcalc/twistedpair.h
 
 diff --git a/qucs-transcalc/CMakeLists.txt b/qucs-transcalc/CMakeLists.txt
-index 73a6e05..2453269 100644
+index 73a6e05fa678f62bc5e3c99d0d1ff434a56921b1..2453269a9ee0a3a2021d9c037c30253d08bd83e5 100644
 --- a/qucs-transcalc/CMakeLists.txt
 +++ b/qucs-transcalc/CMakeLists.txt
 @@ -90,6 +90,7 @@ SET(QUCSTRANS_HDRS
@@ -248,7 +248,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/qucs-transcalc/qucstrans.cpp b/qucs-transcalc/qucstrans.cpp
-index 65bd3e7..549b95d 100644
+index 65bd3e7f41c56517a787116549ea20a98ee46af2..549b95d1d949fff7f961a534dbeacef211307beb 100644
 --- a/qucs-transcalc/qucstrans.cpp
 +++ b/qucs-transcalc/qucstrans.cpp
 @@ -61,6 +61,7 @@
@@ -389,7 +389,7 @@ index 65bd3e7..549b95d 100644
    QClipboard *cb = QApplication::clipboard();
    cb->setText(s);
 diff --git a/qucs-transcalc/qucstrans.h b/qucs-transcalc/qucstrans.h
-index aa715ed..92daf94 100644
+index aa715ed29aaaef1e76d9bfe8580f1c5e13da540a..92daf94dbdf200955d438375120fcece6356842e 100644
 --- a/qucs-transcalc/qucstrans.h
 +++ b/qucs-transcalc/qucstrans.h
 @@ -48,7 +48,7 @@ class transline;
@@ -410,7 +410,7 @@ index aa715ed..92daf94 100644
  };
  
 diff --git a/qucs-transcalc/qucstrans_.qrc b/qucs-transcalc/qucstrans_.qrc
-index 7c87b8a..3ec6fce 100644
+index 7c87b8ad6e1b6d6cba7f6672da38068e2f069e2b..3ec6fcee2a75707060974a7580b905f433db7253 100644
 --- a/qucs-transcalc/qucstrans_.qrc
 +++ b/qucs-transcalc/qucstrans_.qrc
 @@ -7,6 +7,7 @@
@@ -423,7 +423,7 @@ index 7c87b8a..3ec6fce 100644
  </RCC>
 diff --git a/qucs-transcalc/twistedpair.cpp b/qucs-transcalc/twistedpair.cpp
 new file mode 100644
-index 0000000..1d3b1af
+index 0000000000000000000000000000000000000000..1d3b1afb8beb9fa34fdc3969dd7c024a3b640e14
 --- /dev/null
 +++ b/qucs-transcalc/twistedpair.cpp
 @@ -0,0 +1,200 @@
@@ -629,7 +629,7 @@ index 0000000..1d3b1af
 +}
 diff --git a/qucs-transcalc/twistedpair.h b/qucs-transcalc/twistedpair.h
 new file mode 100644
-index 0000000..ee5cd94
+index 0000000000000000000000000000000000000000..ee5cd940ff56be1adeba97a3cb22c3fb6ba6e663
 --- /dev/null
 +++ b/qucs-transcalc/twistedpair.h
 @@ -0,0 +1,56 @@
@@ -689,6 +689,3 @@ index 0000000..ee5cd94
 +};
 +
 +#endif /* __TWISTEDPAIR_H */
--- 
-2.43.0
-

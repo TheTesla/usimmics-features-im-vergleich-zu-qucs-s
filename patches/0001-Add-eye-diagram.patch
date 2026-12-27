@@ -1,7 +1,7 @@
 From c30dd73aaa2718604fce4161d93f2470de6ac5a8 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 27 Dec 2026 18:32:00 +0000
-Subject: [PATCH] Add eye diagram
+Subject: [PATCH 1/6] Add eye diagram
 
 Add a new diagram type that overlays consecutive sections of a transient
 waveform. It is based on the Cartesian diagram and shows two symbol periods.
@@ -38,7 +38,7 @@ Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
  create mode 100644 qucs/diagrams/eyediagram.h
 
 diff --git a/TODO b/TODO
-index f5a6986..2178f01 100644
+index f5a6986d0db7bd1a644c15191306dfb3caa1635d..2178f01c6efa496919cf522f02a96186a8fc5c89 100644
 --- a/TODO
 +++ b/TODO
 @@ -29,7 +29,7 @@ unfixed) have a look at the file BUGS.
@@ -52,13 +52,13 @@ index f5a6986..2178f01 100644
  - Verilog-HDL editor based on VHDL editor
 diff --git a/qucs/bitmaps/svg/eye.svg b/qucs/bitmaps/svg/eye.svg
 new file mode 100644
-index 0000000..bc7a2a9
+index 0000000000000000000000000000000000000000..bc7a2a931d686a8c6b675ee25443027d9eafecaa
 --- /dev/null
 +++ b/qucs/bitmaps/svg/eye.svg
 @@ -0,0 +1 @@
 +<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><path d="M10 8v110h110" style="fill:none;stroke:#000;stroke-width:3"/><path d="M14 30h16c18 0 24 64 42 64h48M14 94h16c18 0 24-64 42-64h48M14 30h106M14 94h106" style="fill:none;stroke:#00f;stroke-width:4"/></svg>
 diff --git a/qucs/diagrams/CMakeLists.txt b/qucs/diagrams/CMakeLists.txt
-index bbd52e1..cfb8d6b 100755
+index bbd52e1017a819c5377afc6c767743608d0e0ecc..cfb8d6b433142564b6983ce17bc979f6661fd9e5 100755
 --- a/qucs/diagrams/CMakeLists.txt
 +++ b/qucs/diagrams/CMakeLists.txt
 @@ -9,6 +9,7 @@ curvediagram.h
@@ -80,7 +80,7 @@ index bbd52e1..cfb8d6b 100755
  
  SET(DIAGRAMS_MOC_HDRS
 diff --git a/qucs/diagrams/diagram.cpp b/qucs/diagrams/diagram.cpp
-index 8e55c72..201ad8e 100644
+index 8e55c720afec03a4f1eb13b72735f06429b54fb5..201ad8e04733417e136176f9171967f0b8461fbe 100644
 --- a/qucs/diagrams/diagram.cpp
 +++ b/qucs/diagrams/diagram.cpp
 @@ -1312,6 +1312,7 @@ QString Diagram::save() {
@@ -102,7 +102,7 @@ index 8e55c72..201ad8e 100644
          if (s.section(' ', 0, 0) == "<Mkr") {
  
 diff --git a/qucs/diagrams/diagram.h b/qucs/diagrams/diagram.h
-index 9e30118..bcd0160 100644
+index 9e30118fa77347f78a5e5786d9b5a743bcb0f85a..bcd0160614ba8b646c1ff324760c09f5bd8d51c6 100644
 --- a/qucs/diagrams/diagram.h
 +++ b/qucs/diagrams/diagram.h
 @@ -144,7 +144,7 @@ public:
@@ -126,7 +126,7 @@ index 9e30118..bcd0160 100644
    QTransform valueTransform; // Transform between diagram point coordinates and diagram values.
  
 diff --git a/qucs/diagrams/diagramdialog.cpp b/qucs/diagrams/diagramdialog.cpp
-index b284301..febb5d3 100644
+index b28430112f19f9f5df5000c01e07788550e18237..febb5d3059bf2f629bec340deb6c922364610f35 100644
 --- a/qucs/diagrams/diagramdialog.cpp
 +++ b/qucs/diagrams/diagramdialog.cpp
 @@ -22,12 +22,14 @@
@@ -244,7 +244,7 @@ index b284301..febb5d3 100644
        } else if (Diag->Name == "PS" || Diag->Name == "SP") {
          axisName = (g->yAxisNo == 0) ? tr("smith") : tr("polar");
 diff --git a/qucs/diagrams/diagramdialog.h b/qucs/diagrams/diagramdialog.h
-index bec9cbd..0f3e1dd 100644
+index bec9cbd91f8510df81a21908fb193d4b332ce092..0f3e1dd1d8d82463f03fae22d46d6b035e93f9aa 100644
 --- a/qucs/diagrams/diagramdialog.h
 +++ b/qucs/diagrams/diagramdialog.h
 @@ -171,6 +171,7 @@ private:
@@ -256,7 +256,7 @@ index bec9cbd..0f3e1dd 100644
                *NotationLabel;
    QLabel      *thicknessLabel, *precisionLabel;
 diff --git a/qucs/diagrams/diagrams.h b/qucs/diagrams/diagrams.h
-index d6a6de6..e87d4e3 100644
+index d6a6de6cf2ff2745322e3b4321713d739de6abbd..e87d4e37775c2d2c4965c4813b92896ce7a2ce20 100644
 --- a/qucs/diagrams/diagrams.h
 +++ b/qucs/diagrams/diagrams.h
 @@ -29,6 +29,7 @@
@@ -269,7 +269,7 @@ index d6a6de6..e87d4e3 100644
  
 diff --git a/qucs/diagrams/eyediagram.cpp b/qucs/diagrams/eyediagram.cpp
 new file mode 100644
-index 0000000..9bb96f2
+index 0000000000000000000000000000000000000000..9bb96f29253474be2eaac3334527195737a13d24
 --- /dev/null
 +++ b/qucs/diagrams/eyediagram.cpp
 @@ -0,0 +1,413 @@
@@ -688,7 +688,7 @@ index 0000000..9bb96f2
 +}
 diff --git a/qucs/diagrams/eyediagram.h b/qucs/diagrams/eyediagram.h
 new file mode 100644
-index 0000000..81b00ea
+index 0000000000000000000000000000000000000000..81b00ea5b05a99ea8b7a90e0460c55afec16712c
 --- /dev/null
 +++ b/qucs/diagrams/eyediagram.h
 @@ -0,0 +1,71 @@
@@ -764,7 +764,7 @@ index 0000000..81b00ea
 +
 +#endif
 diff --git a/qucs/module.cpp b/qucs/module.cpp
-index 7631b67..f41e35a 100644
+index 7631b67b685fc5bcca9725aa1cbc887b5093b5aa..f41e35aef0ff584958cfff770d52ed23e503c01f 100644
 --- a/qucs/module.cpp
 +++ b/qucs/module.cpp
 @@ -582,6 +582,7 @@ void Module::registerModules (void) {
@@ -776,7 +776,7 @@ index 7631b67..f41e35a 100644
  
    // equations
 diff --git a/qucs/mouseactions.cpp b/qucs/mouseactions.cpp
-index e37398f..731c9cd 100644
+index e37398f8c7dcf94d2dee87d80ddcb939d3668c34..731c9cdd278ab92e779864651e9eb0c2b26f529b 100644
 --- a/qucs/mouseactions.cpp
 +++ b/qucs/mouseactions.cpp
 @@ -765,12 +765,13 @@ void MouseActions::rightPressMenu(Schematic *Doc, QMouseEvent *Event, float fX,
@@ -816,7 +816,7 @@ index e37398f..731c9cd 100644
  
              // cx and cy are the adjusted points of the diagram's bottom left hand corner.
 diff --git a/qucs/qucs.qrc b/qucs/qucs.qrc
-index f209940..610920a 100644
+index f2099404c8162dba4eb9e816c190be8b22f9b0ba..610920afe29384754a312b72d401bd29adb20c4c 100644
 --- a/qucs/qucs.qrc
 +++ b/qucs/qucs.qrc
 @@ -56,6 +56,7 @@
@@ -828,7 +828,7 @@ index f209940..610920a 100644
          <file>bitmaps/svg/arrow.svg</file>
          <file>bitmaps/svg/text.svg</file>
 diff --git a/qucs/schematic.cpp b/qucs/schematic.cpp
-index 396a87b..ae06323 100644
+index 396a87b6799abab4f95b8fb16690784d7942025f..ae0632334f5d853daa7f438f5bf5f8b82d67e0b4 100644
 --- a/qucs/schematic.cpp
 +++ b/qucs/schematic.cpp
 @@ -760,7 +760,8 @@ void Schematic::contentsMouseMoveEvent(QMouseEvent *Event)
@@ -842,7 +842,7 @@ index 396a87b..ae06323 100644
              for (auto graph: std::as_const(diagram->Graphs)) {
                  hasY1 |= graph->yAxisNo == 0;
 diff --git a/qucs/schematic_file.cpp b/qucs/schematic_file.cpp
-index 5f049a7..52db3da 100644
+index 5f049a7548ac4f3841835cfa0bc327f06a704fb4..52db3dae2eafbf74892f529386b6081018229fad 100644
 --- a/qucs/schematic_file.cpp
 +++ b/qucs/schematic_file.cpp
 @@ -1105,6 +1105,7 @@ bool Schematic::loadDiagrams(QTextStream *stream, std::list<Diagram*> *List)
@@ -853,6 +853,3 @@ index 5f049a7..52db3da 100644
      else if(cstr == "<Truth") d = new TruthDiagram();
      else {
        QMessageBox::critical(nullptr, QObject::tr("Error"),
--- 
-2.43.0
-

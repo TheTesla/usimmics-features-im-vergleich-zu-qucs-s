@@ -12,7 +12,7 @@ ist weder Code noch anderes Material daraus enthalten.
 | `patches/` | Vollständige Änderungen als Git-Patches gegen Qucs-S |
 | `src/` | Die neuen Dateien aus den Patches zum direkten Lesen |
 | `tests/` | Testprogramme und Generator für das Testsignal |
-| `docs/` | [Featurevergleich](docs/vergleich.md), [Befund zu qucsator_rf](docs/qucsator_twist.md), Bilder |
+| `docs/` | [Featurevergleich](docs/vergleich.md), [Abgleich mit uSimmics](docs/abgleich_usimmics.md), Fehler in [qucsator_rf](docs/qucsator_twist.md) und in der [Filtersynthese](docs/fehler_filtersynthese.md), Bilder |
 
 ## Patches
 
@@ -20,10 +20,27 @@ ist weder Code noch anderes Material daraus enthalten.
    Symbolperiode und Phase werden automatisch erkannt oder vorgegeben.
 2. **Twisted Pair in Transcalc**: Analyse und Synthese verdrillter Leitungen
    nach P. Lefferson (1971), mit Export der Schaltung über die Zwischenablage.
+3. **Weitere Leitungen in Transcalc**: Schlitzleitung, gekoppelte Streifenleitung,
+   gekoppelte Koplanarleitung mit und ohne Metall auf der Unterseite.
+4. **Bauteilrechner**: neues Programm für Spulen, Kondensatoren und
+   Hohlraumresonatoren.
+5. **Korrekturen in der Filtersynthese**: behebt [Fehler](docs/fehler_filtersynthese.md)
+   in vorhandenen Filtern, unabhängig von den anderen Patches.
+6. **Neue Filter**: Legendre, inverser Tschebyscheff, Diplexer, Triplexer und
+   Bandpässe mit gekoppelten LC-Resonatoren.
+
+`patches/qucsator_rf/` enthält eine Korrektur für das Submodul qucsator_rf: Der
+Verdrillungswinkel von `TWIST` wird in Grad statt in Radiant eingesetzt.
 
 ![Augendiagramm](docs/images/eye_auto.png)
 
 ![Twisted Pair in Transcalc](docs/images/transcalc_twistedpair.png)
+
+![Gekoppelte Koplanarleitung](docs/images/transcalc_coupled_coplanar.png)
+
+![Bauteilrechner](docs/images/component_designer.png)
+
+![Filtersynthese](docs/images/filter_triplexer.png)
 
 ### Anwenden
 
@@ -34,6 +51,7 @@ git clone --recurse-submodules https://github.com/ra3xdh/qucs_s.git
 cd qucs_s
 git checkout -b neue-features d81bc7a
 git am --keep-cr /pfad/zu/patches/*.patch
+git -C qucsator_rf am /pfad/zu/patches/qucsator_rf/*.patch
 ```
 
 `--keep-cr` ist nötig, weil eine geänderte Datei in Qucs-S CRLF-Zeilenenden hat.
@@ -42,7 +60,7 @@ git am --keep-cr /pfad/zu/patches/*.patch
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-ninja -C build qucs-s qucs-strans
+ninja -C build
 /pfad/zu/tests/run_tests.sh build
 ```
 

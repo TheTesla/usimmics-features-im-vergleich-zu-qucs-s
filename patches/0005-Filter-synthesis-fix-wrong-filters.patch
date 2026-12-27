@@ -1,0 +1,167 @@
+From a059ae16d6dc09f1d2aa7e967d2bc2e478b47620 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 20:10:32 +0000
+Subject: [PATCH 5/6] Filter synthesis: fix wrong filters
+
+- Cauer high-pass: inductor and capacitor normalization were mixed up
+- Cauer band-pass and band-stop: use geometric center frequency
+- Equation-defined band-pass and band-stop: bandwidth was inverted, use
+  geometric center frequency
+- Equation-defined filters couldn't be pasted because of a wrong header
+- Chebyshev high-pass and LC band-stop: corner frequency was shifted
+- LC band-stop, tee type, odd order: output port wasn't connected
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ qucs-filter/eqn_filter.cpp  | 20 +++++++++++++-------
+ qucs-filter/lc_filter.cpp   |  8 ++++++--
+ qucs-filter/qf_filter.cpp   | 10 ++++++----
+ qucs-filter/qf_subsection.h |  4 ++--
+ qucs-filter/qucsfilter.cpp  |  4 ++--
+ 5 files changed, 29 insertions(+), 17 deletions(-)
+
+diff --git a/qucs-filter/eqn_filter.cpp b/qucs-filter/eqn_filter.cpp
+index beeb238e69dc11887c0a6e010750c884735ac673..62345ed1f73fe382d7af270e0842df7cf7167cc0 100644
+--- a/qucs-filter/eqn_filter.cpp
++++ b/qucs-filter/eqn_filter.cpp
+@@ -43,14 +43,14 @@ QString* Equation_Filter::createSchematic(tFilter *Filter)
+   int i;
+   double a, b, Omega;
+   if((Filter->Class == CLASS_BANDPASS) || (Filter->Class == CLASS_BANDSTOP))
+-    Omega = (Filter->Frequency2 + Filter->Frequency) / 2.0;
++    Omega = sqrt(Filter->Frequency2 * Filter->Frequency);
+   else {
+     Filter->Frequency2 = 0.0;
+     Omega = Filter->Frequency;
+   }
+ 
+   // create the Qucs schematic
+-  QString *s = new QString("<qucs Schematic " PACKAGE_VERSION ">\n");
++  QString *s = new QString("<Qucs Schematic " PACKAGE_VERSION ">\n");
+ 
+   *s += "<Components>\n";
+   *s += QStringLiteral("<Pac P1 1 100 30 18 -26 0 1 \"1\" 1 \"%1 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0>\n").arg(Filter->Impedance);
+@@ -58,10 +58,16 @@ QString* Equation_Filter::createSchematic(tFilter *Filter)
+ 
+   QString eqn = "2";  // because of 50ohms input and output
+ 
++  const double Center = 2.0*pi * Omega;   // angular center frequency of band
++
+   if(Filter->Type == TYPE_CHEBYSHEV) {
+     // for Chebyshev filters: set cut-off frequency to 3dB-frequency
+     a = sqrt(pow(10.0, Filter->Ripple/10.0) - 1.0);  // = epsilon
+-    Omega /= cosh(acosh(1.0 / a) / double(Filter->Order));
++    a = cosh(acosh(1.0 / a) / double(Filter->Order));
++    if(Filter->Class == CLASS_LOWPASS)
++      Omega /= a;
++    else if(Filter->Class == CLASS_HIGHPASS)
++      Omega *= a;
+ 
+     // Even order Chebyshev filters have ripple above 0dB, let's compensate it.
+     if((Filter->Order & 1) == 0)
+@@ -77,12 +83,12 @@ QString* Equation_Filter::createSchematic(tFilter *Filter)
+       Omega = 1.0 / Omega;
+       break;
+     case CLASS_BANDPASS:  // transform to bandpass
+-      varS = QStringLiteral("*(S+%1/S)").arg(Omega*Omega);
+-      Omega = 0.5 / pi / fabs(Filter->Frequency2 - Filter->Frequency);
++      varS = QStringLiteral("*(S+%1/S)").arg(Center*Center);
++      Omega = 2.0 * pi * fabs(Filter->Frequency2 - Filter->Frequency);
+       break;
+     case CLASS_BANDSTOP:  // transform to bandstop
+-      varS = QStringLiteral("/(S+%1/S)").arg(Omega*Omega);
+-      Omega = 2.0 * pi * fabs(Filter->Frequency2 - Filter->Frequency);
++      varS = QStringLiteral("/(S+%1/S)").arg(Center*Center);
++      Omega = 0.5 / pi / fabs(Filter->Frequency2 - Filter->Frequency);
+       break;
+   }
+ 
+diff --git a/qucs-filter/lc_filter.cpp b/qucs-filter/lc_filter.cpp
+index 334cc172f584dd616ad6e553478ea28fb3bba773..68e6ace5c8d3809dbdd795d3f93ec3f5231a8976 100644
+--- a/qucs-filter/lc_filter.cpp
++++ b/qucs-filter/lc_filter.cpp
+@@ -53,7 +53,11 @@ QString* LC_Filter::createSchematic(tFilter *Filter, bool piType)
+   if(Filter->Type == TYPE_CHEBYSHEV) {
+     // for Chebyshev filters: set cut-off frequency to 3dB-frequency
+     Value = sqrt(pow(10.0, Filter->Ripple/10.0) - 1.0);  // = epsilon
+-    Omega /= cosh(acosh(1.0 / Value) / double(Filter->Order));
++    Value = cosh(acosh(1.0 / Value) / double(Filter->Order));
++    if(Filter->Class == CLASS_LOWPASS)
++      Omega /= Value;
++    else if(Filter->Class == CLASS_HIGHPASS)
++      Omega *= Value;
+   }
+ 
+   Bandwidth = fabs(Filter->Frequency2 - Filter->Frequency) / Omega;
+@@ -255,7 +259,7 @@ QString* LC_Filter::createSchematic(tFilter *Filter, bool piType)
+     if(piType)
+       x -= 40;
+     else
+-      x += 30;
++      x += (Filter->Order & 1) ? -110 : 30;
+   }
+ 
+   // connect right source
+diff --git a/qucs-filter/qf_filter.cpp b/qucs-filter/qf_filter.cpp
+index 3d4fd54107719363e75d3a02ecdb4a1b7f8f8d41..1ffc3a90e1edfdbce84b1c7ca953bddb28d9173b 100644
+--- a/qucs-filter/qf_filter.cpp
++++ b/qucs-filter/qf_filter.cpp
+@@ -331,6 +331,8 @@ QString filter::to_qucs() {
+     s += "Undefined ";
+     break;
+   }
++  // fc_ is the geometric mean of the band edges
++  const qf_float middle = sqrt(fc_ * fc_ + bw_ * bw_ / 4);
+   switch (type_) {
+   case LOWPASS:
+     s += "low-pass filter\\n" + num2str(fc_) + "Hz cutoff";
+@@ -339,12 +341,12 @@ QString filter::to_qucs() {
+     s += "high-pass filter\\n" + num2str(fc_) + "Hz cutoff";
+     break;
+   case BANDPASS:
+-    s += "band-pass filter\\n" + num2str(fc_ - bw_ / 2) + "Hz ... " +
+-         num2str(fc_ + bw_ / 2) + "Hz";
++    s += "band-pass filter\\n" + num2str(middle - bw_ / 2) + "Hz ... " +
++         num2str(middle + bw_ / 2) + "Hz";
+     break;
+   case BANDSTOP:
+-    s += "band-reject filter\\n" + num2str(fc_ - bw_ / 2) + "Hz ... " +
+-         num2str(fc_ + bw_ / 2) + "Hz";
++    s += "band-reject filter\\n" + num2str(middle - bw_ / 2) + "Hz ... " +
++         num2str(middle + bw_ / 2) + "Hz";
+     break;
+   }
+   s += is_tee_ ? "\\n Tee-type" : "\\n PI-type";
+diff --git a/qucs-filter/qf_subsection.h b/qucs-filter/qf_subsection.h
+index 77e8de8731d9fb8d06a46ac86279df3495610384..7c306cc082ddd3110ac0790187b1a396f402a404 100644
+--- a/qucs-filter/qf_subsection.h
++++ b/qucs-filter/qf_subsection.h
+@@ -38,8 +38,8 @@ struct subsection {
+     subsection subsec;
+     qf_float lnrm = imp / (2 * pi * fc);
+     qf_float cnrm = 1 / (2 * pi * fc * imp);
+-    subsec.indc_v = cnrm / capa_v;
+-    subsec.capa_v = lnrm / indc_v;
++    subsec.indc_v = capa_v > 0 ? lnrm / capa_v : 0;
++    subsec.capa_v = indc_v > 0 ? cnrm / indc_v : 0;
+     subsec.wiring = wiring;
+     subsec.imp_   = imp;
+     if (content == CAPA) {
+diff --git a/qucs-filter/qucsfilter.cpp b/qucs-filter/qucsfilter.cpp
+index 006dd72762ad63d8ced1a89c5161a1361a478d31..b320efa9141824344fa19a996dbedf110a2533bd 100644
+--- a/qucs-filter/qucsfilter.cpp
++++ b/qucs-filter/qucsfilter.cpp
+@@ -424,10 +424,10 @@ QString * QucsFilter::calculateFilter(struct tFilter * Filter)
+         F = new qf::cauer (amin, amax, fc, fs, r, 0, qf::HIGHPASS, is_tee);
+         break;  
+       case CLASS_BANDPASS:
+-        F = new qf::cauer (amin, amax, fc + bw / 2, fs, r, bw, qf::BANDPASS, is_tee);
++        F = new qf::cauer (amin, amax, sqrt(fc * Filter->Frequency2), fs, r, bw, qf::BANDPASS, is_tee);
+         break;
+       case CLASS_BANDSTOP:
+-        F = new qf::cauer (amin, amax, fc + bw / 2, fs, r, bw, qf::BANDSTOP, is_tee);
++        F = new qf::cauer (amin, amax, sqrt(fc * Filter->Frequency2), fs, r, bw, qf::BANDSTOP, is_tee);
+         break;
+       }
+       if (F) {

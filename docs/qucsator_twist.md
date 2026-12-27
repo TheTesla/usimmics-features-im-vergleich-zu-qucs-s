@@ -14,8 +14,8 @@ Beispiel (`tests/twist_qucsator.net`): d = 0,5 mm, D = 0,9 mm, 80 Windungen/m, e
 | theta in Grad (richtig, wie Transcalc-Patch) | 1,410 | 120,5 Ohm |
 | theta in Radiant (qucsator_rf) | 1,325 | 124,3 Ohm |
 
-qucsator_rf liefert in der Simulation 124,27 Ohm. Der Fehler ist noch nicht behoben;
-bis dahin weichen Transcalc und Simulator voneinander ab.
+qucsator_rf liefert in der Simulation 124,27 Ohm, mit dem Patch in `patches/qucsator_rf/`
+120,49 Ohm. Der Patch behebt außerdem eine Division durch null ohne Verdrillung (T = 0).
 
 Hinweis: Lefferson nennt 0.0004 für harte Isolierungen und 0.001 für Teflon. KiCad
 verwendet mit 0.0007 einen Mittelwert, rechnet aber ebenfalls in Grad.

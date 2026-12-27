@@ -1,0 +1,1426 @@
+From 86cd23035d9ddcba106ae54f704c61a2995af86d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 20:10:43 +0000
+Subject: [PATCH 6/6] Filter synthesis: add filter types and multiplexers
+
+- Legendre (optimum) filters for all realizations
+- Inverse Chebyshev filters as LC ladder
+- Diplexer and triplexer as LC ladder
+- Band-pass filters with coupled LC resonators
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ qucs-filter/CMakeLists.txt         |   8 ++
+ qucs-filter/cline_filter.cpp       |   1 +
+ qucs-filter/eqn_filter.cpp         |   1 +
+ qucs-filter/filter.cpp             |  61 ++++++++
+ qucs-filter/filter.h               |   9 ++
+ qucs-filter/lc_filter.cpp          |   1 +
+ qucs-filter/line_filter.cpp        |   1 +
+ qucs-filter/multiplexer.cpp        | 170 ++++++++++++++++++++++
+ qucs-filter/multiplexer.h          |  23 +++
+ qucs-filter/prototype.cpp          | 187 ++++++++++++++++++++++++
+ qucs-filter/prototype.h            |  40 ++++++
+ qucs-filter/qf_icheb.cpp           | 221 +++++++++++++++++++++++++++++
+ qucs-filter/qf_icheb.h             |  43 ++++++
+ qucs-filter/quarterwave_filter.cpp |   1 +
+ qucs-filter/qucsfilter.cpp         |  92 +++++++++++-
+ qucs-filter/qucsfilter.h           |   3 +-
+ qucs-filter/resonator_filter.cpp   | 144 +++++++++++++++++++
+ qucs-filter/resonator_filter.h     |  23 +++
+ qucs-filter/stepz_filter.cpp       |   1 +
+ 19 files changed, 1026 insertions(+), 4 deletions(-)
+ create mode 100644 qucs-filter/multiplexer.cpp
+ create mode 100644 qucs-filter/multiplexer.h
+ create mode 100644 qucs-filter/prototype.cpp
+ create mode 100644 qucs-filter/prototype.h
+ create mode 100644 qucs-filter/qf_icheb.cpp
+ create mode 100644 qucs-filter/qf_icheb.h
+ create mode 100644 qucs-filter/resonator_filter.cpp
+ create mode 100644 qucs-filter/resonator_filter.h
+
+diff --git a/qucs-filter/CMakeLists.txt b/qucs-filter/CMakeLists.txt
+index 820aec4489329da61e109d1f59fb715ea8a06d2b..cd9ef84a56e9dda1ffe838aa28e2a2c5d3f9a67c 100644
+--- a/qucs-filter/CMakeLists.txt
++++ b/qucs-filter/CMakeLists.txt
+@@ -83,10 +83,14 @@ SET(QUCS-FILTER_SRCS
+   lc_filter.cpp
+   line_filter.cpp
+   main.cpp
++  multiplexer.cpp
++  prototype.cpp
+   qf_cauer.cpp
+   qf_filter.cpp
++  qf_icheb.cpp
+   qf_poly.cpp
+   qucsfilter.cpp
++  resonator_filter.cpp
+   stepz_filter.cpp
+   tl_filter.cpp
+   quarterwave_filter.cpp
+@@ -99,10 +103,14 @@ SET(QUCS-FILTER_HDRS
+   lc_filter.h
+   line_filter.h
+   material_props.h
++  multiplexer.h
++  prototype.h
+   qf_cauer.h
+   qf_filter.h
++  qf_icheb.h
+   qf_matrix.h
+   qf_poly.h
++  resonator_filter.h
+   stepz_filter.h
+   tl_filter.h
+   quarterwave_filter.h
+diff --git a/qucs-filter/cline_filter.cpp b/qucs-filter/cline_filter.cpp
+index 834392c61656e33e6ffc40ee5d21faf051b2f620..4d4bc6e3ab5fb76e41703e3afd8b9f6e0217d662 100644
+--- a/qucs-filter/cline_filter.cpp
++++ b/qucs-filter/cline_filter.cpp
+@@ -148,6 +148,7 @@ QString* CoupledLine_Filter::createSchematic(tFilter *Filter, tSubstrate *Substr
+     case TYPE_BESSEL:      *s += QStringLiteral("Bessel"); break;
+     case TYPE_BUTTERWORTH: *s += QStringLiteral("Butterworth"); break;
+     case TYPE_CHEBYSHEV:   *s += QStringLiteral("Chebyshev"); break;
++    case TYPE_LEGENDRE:    *s += QStringLiteral("Legendre"); break;
+   }
+ 
+   *s += QStringLiteral(" %1Hz...%2Hz \\n ").arg(num2str(Filter->Frequency)).arg(num2str(Filter->Frequency2));
+diff --git a/qucs-filter/eqn_filter.cpp b/qucs-filter/eqn_filter.cpp
+index 62345ed1f73fe382d7af270e0842df7cf7167cc0..cbd7c3def76fd98c8419a7900bf12e49815bbaf3 100644
+--- a/qucs-filter/eqn_filter.cpp
++++ b/qucs-filter/eqn_filter.cpp
+@@ -137,6 +137,7 @@ QString* Equation_Filter::createSchematic(tFilter *Filter)
+     case TYPE_BESSEL:      *s += QStringLiteral("Bessel "); break;
+     case TYPE_BUTTERWORTH: *s += QStringLiteral("Butterworth "); break;
+     case TYPE_CHEBYSHEV:   *s += QStringLiteral("Chebyshev "); break;
++    case TYPE_LEGENDRE:    *s += QStringLiteral("Legendre "); break;
+   }
+ 
+   switch(Filter->Class) {
+diff --git a/qucs-filter/filter.cpp b/qucs-filter/filter.cpp
+index ae1396c9d4befa31fd03483b1eec2258f3e35272..7d907c12a6c3fa04bd311dbed6bce212d8f92bc8 100644
+--- a/qucs-filter/filter.cpp
++++ b/qucs-filter/filter.cpp
+@@ -12,6 +12,7 @@
+  ***************************************************************************/
+ 
+ #include "lc_filter.h"
++#include "prototype.h"
+ 
+ #include <QString>
+ #include <QMessageBox>
+@@ -63,6 +64,8 @@ double Filter::getNormValue(int No, tFilter *theFilter)
+         return 2e30;
+       }
+       return ChebyshevValue(No, theFilter->Order, theFilter->Ripple);
++    case TYPE_LEGENDRE:
++      return prototype::legendreLadder(theFilter->Order)[No];
+   }
+ 
+   QMessageBox::critical(0, "Error", "Filter type not supported.");
+@@ -82,12 +85,47 @@ double Filter::getQuadraticNormValues(int No, tFilter *theFilter, double &b)
+       return quadraticButterworthValues(No, theFilter->Order, b);
+     case TYPE_CHEBYSHEV:
+       return quadraticChebyshevValues(No, theFilter->Order, theFilter->Ripple, b);
++    case TYPE_LEGENDRE:
++      return quadraticLegendreValues(No, theFilter->Order, b);
+   }
+ 
+   QMessageBox::critical(0, "Error", "Filter type not supported.");
+   return 2e30;
+ }
+ 
++// -----------------------------------------------------------------------
++// Returns the normalized values of a ladder filter having an ideal voltage
++// source at its input. The first component is a series inductor.
++std::vector<double> Filter::getSinglyTerminatedValues(tFilter *theFilter)
++{
++  std::vector<prototype::Factor> factors;
++  if((theFilter->Type == TYPE_CHEBYSHEV) && ((theFilter->Order & 1) == 0)) {
++    QMessageBox::critical(0, "Error", "Even order Chebyshev can't be realized with passive filters.");
++    return std::vector<double>();
++  }
++
++  for(int i = (theFilter->Order & 1) ? 0 : 1; i <= theFilter->Order/2; i++) {
++    double b = 0.0;
++    double a = getQuadraticNormValues(i, theFilter, b);
++    if(a > 1e30)
++      return std::vector<double>();
++    factors.push_back({a, b});
++  }
++  return prototype::singlyTerminated(factors);
++}
++
++// -----------------------------------------------------------------------
++QString Filter::getTypeName(tFilter *theFilter)
++{
++  switch(theFilter->Type) {
++    case TYPE_BESSEL:      return "Bessel";
++    case TYPE_BUTTERWORTH: return "Butterworth";
++    case TYPE_CHEBYSHEV:   return "Chebyshev";
++    case TYPE_LEGENDRE:    return "Legendre";
++  }
++  return QString();
++}
++
+ // -----------------------------------------------------------------------
+ QString Filter::num2str(double Num)
+ {
+@@ -309,6 +347,29 @@ double Filter::quadraticBesselValues(int No, int Order, double &b)
+   return BesselCoefA [Order - 2] [No-1];
+ }
+ 
++// -----------------------------------------------------------------------
++// Calculate normalized quadratic polynom coefficients of Legendre filters.
++double Filter::quadraticLegendreValues(int No, int Order, double &b)
++{
++  int i = 0;  // counts the poles in the upper half plane
++  for(const std::complex<double> &pole : prototype::legendrePoles(Order)) {
++    const bool real = fabs(pole.imag()) < 1e-9;
++    if(No == 0) {
++      if(!real)
++        continue;
++      b = 0.0;
++      return -1.0 / pole.real();
++    }
++    if(real || (pole.imag() < 0.0))
++      continue;
++    if(++i == No) {
++      b = 1.0 / std::norm(pole);
++      return -2.0 * pole.real() * b;
++    }
++  }
++  return 2e30;
++}
++
+ // -----------------------------------------------------------------------
+ // Calculate normalized quadratic polynom coefficients of Butterworth filters.
+ double Filter::quadraticButterworthValues(int No, int Order, double &b)
+diff --git a/qucs-filter/filter.h b/qucs-filter/filter.h
+index 9c6fddbf4c58cdc9a53b9b2cd6c2703fdab5d11e..3f6b2b62534f51944218554f1ccc8d791d8358f3 100644
+--- a/qucs-filter/filter.h
++++ b/qucs-filter/filter.h
+@@ -18,13 +18,18 @@
+ #define CLASS_HIGHPASS  1
+ #define CLASS_BANDPASS  2
+ #define CLASS_BANDSTOP  3
++#define CLASS_DIPLEXER  4
++#define CLASS_TRIPLEXER 5
+ 
+ #define TYPE_BESSEL      0
+ #define TYPE_BUTTERWORTH 1
+ #define TYPE_CHEBYSHEV   2
+ #define TYPE_CAUER       3
++#define TYPE_LEGENDRE    4
++#define TYPE_ICHEBYSHEV  5
+ 
+ #include <cmath>
++#include <vector>
+ 
+ static const double pi          = 3.1415926535897932384626433832795029;  /* pi       */
+ static const double one_over_pi = 0.3183098861837906715377675267450287;  /* 1/pi     */
+@@ -53,6 +58,7 @@ struct tFilter {
+   double Frequency2;
+   double Frequency3;
+   double Attenuation;
++  double Resonator;  // reactance of coupled resonators in ohms
+ };
+ 
+ 
+@@ -64,6 +70,8 @@ public:
+ 
+   static double getNormValue(int, tFilter*);
+   static double getQuadraticNormValues(int, tFilter*, double&);
++  static std::vector<double> getSinglyTerminatedValues(tFilter*);
++  static QString getTypeName(tFilter*);
+ 
+   // Component wrappers
+   static QString getLineString(bool isMicrostrip, double width_or_impedance, double l, int x, int y, int rotate=0);
+@@ -82,6 +90,7 @@ private:
+   static double ButterworthValue(int, int);
+   static double ChebyshevValue(int, int, double);
+ 
++  static double quadraticLegendreValues(int, int, double&);
+   static double quadraticBesselValues(int, int, double&);
+   static double quadraticButterworthValues(int, int, double&);
+   static double quadraticChebyshevValues(int, int, double, double&);
+diff --git a/qucs-filter/lc_filter.cpp b/qucs-filter/lc_filter.cpp
+index 68e6ace5c8d3809dbdd795d3f93ec3f5231a8976..7a95821d9b6d686873e289b54950ab4735f9b0db 100644
+--- a/qucs-filter/lc_filter.cpp
++++ b/qucs-filter/lc_filter.cpp
+@@ -294,6 +294,7 @@ QString* LC_Filter::createSchematic(tFilter *Filter, bool piType)
+     case TYPE_BESSEL:      *s += QStringLiteral("Bessel "); break;
+     case TYPE_BUTTERWORTH: *s += QStringLiteral("Butterworth "); break;
+     case TYPE_CHEBYSHEV:   *s += QStringLiteral("Chebyshev "); break;
++    case TYPE_LEGENDRE:    *s += QStringLiteral("Legendre "); break;
+   }
+ 
+   switch(Filter->Class) {
+diff --git a/qucs-filter/line_filter.cpp b/qucs-filter/line_filter.cpp
+index abdc459a4748f708ffc691b173e02d72ad354609..a4dfb2b1cf72f699c2585c21bac95c489876b7b1 100644
+--- a/qucs-filter/line_filter.cpp
++++ b/qucs-filter/line_filter.cpp
+@@ -168,6 +168,7 @@ QString* Line_Filter::createSchematic(tFilter *Filter, tSubstrate *Substrate, bo
+     case TYPE_BESSEL:      *s += QStringLiteral("Bessel"); break;
+     case TYPE_BUTTERWORTH: *s += QStringLiteral("Butterworth"); break;
+     case TYPE_CHEBYSHEV:   *s += QStringLiteral("Chebyshev"); break;
++    case TYPE_LEGENDRE:    *s += QStringLiteral("Legendre"); break;
+   }
+ 
+   *s += QStringLiteral(" %1Hz...%2Hz \\n ").arg(num2str(Filter->Frequency)).arg(num2str(Filter->Frequency2));
+diff --git a/qucs-filter/multiplexer.cpp b/qucs-filter/multiplexer.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e454aaffdcde6bdbb37b0c076355751b6b4c9478
+--- /dev/null
++++ b/qucs-filter/multiplexer.cpp
+@@ -0,0 +1,170 @@
++/*
++ * multiplexer.cpp - diplexer and triplexer
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifdef HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include "../qucs/extsimkernels/spicecompat.h"
++#include "multiplexer.h"
++#include "qucsfilter.h"
++
++#include <QString>
++
++// ====================================================================
++// Creates a diplexer (low pass and high pass) or a triplexer (low pass, high
++// pass and band pass). All filters are made for a source without internal
++// resistance. Hence, their input admittances complement one another to the
++// one of the reference impedance. This is exact for a Butterworth diplexer.
++// Input parameters:
++//       Class      - CLASS_DIPLEXER
++//                    CLASS_TRIPLEXER
++//       Impedance  - reference impedance of all ports in ohms
++//       Order      - order of the low-pass prototype
++//       Frequency  - (first) crossover frequency
++//       Frequency2 - second crossover frequency (only for triplexer)
++QString* Multiplexer::createSchematic(tFilter* Filter) {
++  const std::vector<double> values = getSinglyTerminatedValues(Filter);
++  if (values.empty()) {
++    return NULL;
++  }
++
++  // Omega is the 3dB frequency of the prototype
++  double Omega = 1.0;
++  if (Filter->Type == TYPE_CHEBYSHEV) {
++    const double e = sqrt(pow(10.0, Filter->Ripple / 10.0) - 1.0);
++    Omega          = cosh(acosh(1.0 / e) / double(Filter->Order));
++  }
++
++  const bool triplexer = Filter->Class == CLASS_TRIPLEXER;
++  const double low     = 2.0 * pi * Filter->Frequency;
++  const double high    = triplexer ? 2.0 * pi * Filter->Frequency2 : low;
++  const double z       = Filter->Impedance;
++  const int rows       = triplexer ? 3 : 2;
++  const int xp         = 240 + 140 * ((Filter->Order + 1) / 2);
++
++  QString parts, wires;
++  auto part = [&](const QString& type, int x, int y, bool shunt, double value) {
++    const char* text = "17 -26";
++    if (!shunt) {
++      text = type == "L" ? "-26 -44" : "-26 10";
++    }
++    parts += QStringLiteral("<%1 %8 1 %2 %3 %4 0 %5 \"%6%7\" 1>\n")
++                 .arg(type)
++                 .arg(x)
++                 .arg(y)
++                 .arg(text)
++                 .arg(shunt ? 1 : 0)
++                 .arg(num2str(value))
++                 .arg(type == "L" ? "H" : "F")
++                 .arg(type + "1");
++  };
++  auto ground = [&](int x, int y) {
++    parts += QStringLiteral("<GND * 1 %1 %2 0 0 0 0>\n").arg(x).arg(y);
++  };
++  auto port = [&](int number, int x, int y) {
++    parts += QStringLiteral("<Pac P%1 1 %2 %3 18 -26 0 1 \"%1\" 1 \"%4 Ohm\" "
++                            "1 \"0 dBm\" 0 \"1 GHz\" 0>\n")
++                 .arg(number)
++                 .arg(x)
++                 .arg(y + 80)
++                 .arg(z);
++    ground(x, y + 110);
++    wires += getWireString(x, y, x, y + 50);
++  };
++
++  // common port
++  port(1, 60, 240);
++  wires += getWireString(60, 240, 120, 240);
++  for (int i = 1; i < rows; i++) {
++    wires += getWireString(120, 70 + 170 * i, 120, 240 + 170 * i);
++  }
++
++  for (int row = 0; row < rows; row++) {
++    const int y = 240 + 170 * row;
++    for (int i = 0; i < Filter->Order; i++) {
++      const int x      = 120 + 140 * (i / 2);
++      const bool shunt = i & 1;
++      const double g   = values[i] * Omega;
++      if (row < 2) {
++        // change all inductors into capacitors for high pass
++        const bool coil    = shunt == (row == 1);
++        const double omega = row == 0 ? low : high;
++        const double v     = (row == 0 ? g : 1.0 / g) / omega;
++        const QString type = coil ? "L" : "C";
++        if (shunt) {
++          part(type, x + 120, y + 80, true, coil ? v * z : v / z);
++        } else {
++          part(type, x + 60, y, false, coil ? v * z : v / z);
++          wires += getWireString(x, y, x + 30, y);
++          wires += getWireString(x + 90, y, x + 140, y);
++        }
++      } else {
++        const double v = g / (high - low);
++        const double w = 1.0 / (low * high * v);
++        if (shunt) {
++          part("L", x + 120, y + 80, true, w * z);
++          part("C", x + 60, y + 80, true, v / z);
++          wires += getWireString(x + 60, y + 50, x + 120, y + 50);
++          wires += getWireString(x + 60, y + 110, x + 120, y + 110);
++        } else {
++          part("L", x + 90, y, false, v * z);
++          part("C", x + 30, y, false, w / z);
++          wires += getWireString(x + 120, y, x + 140, y);
++        }
++      }
++      if (shunt) {
++        ground(x + 120, y + 110);
++        wires += getWireString(x + 120, y, x + 120, y + 50);
++      }
++    }
++    wires += getWireString(120 + 140 * ((Filter->Order + 1) / 2), y, xp, y);
++    port(row + 2, xp, y);
++  }
++
++  // create the Qucs schematic
++  const int y = 240 + 170 * rows + 40;
++  parts += QStringLiteral("<.SP SP1 1 70 %1 0 67 0 0 \"log\" 1 \"%2Hz\" 1 "
++                          "\"%3Hz\" 1 \"201\" 1 \"no\" 0 \"1\" 0 \"2\" 0>\n")
++               .arg(y)
++               .arg(num2str(low / 20.0 / pi))
++               .arg(num2str(high * 5.0 / pi));
++  const bool qucsator =
++      QucsSettings.DefaultSimulator == spicecompat::simQucsator;
++  if (qucsator || QucsSettings.DefaultSimulator == spicecompat::simNgspice) {
++    QString equations;
++    for (int i = rows + 1; i > 0; i--) {
++      equations += QStringLiteral(" \"dBS%1%2=dB(S%3)\" 1")
++                       .arg(i)
++                       .arg(1)
++                       .arg(QString(qucsator ? "[%1,1]" : "_%1_1").arg(i));
++    }
++    parts += QString(qucsator ? "<Eqn Eqn1 1 290 %1 -28 15 0 0%2 \"yes\" 0>\n"
++                              : "<NutmegEq NutmegEq1 1 290 %1 -28 15 0 0 "
++                                "\"SP1\" 1%2>\n")
++                 .arg(y + 10)
++                 .arg(equations);
++  }
++
++  QString text = getTypeName(Filter) + (triplexer ? " triplexer" : " diplexer");
++  text += QStringLiteral(" \\n %1Hz").arg(num2str(Filter->Frequency));
++  if (triplexer) {
++    text += QStringLiteral(" and %1Hz").arg(num2str(Filter->Frequency2));
++  }
++  text += QStringLiteral(" crossover, \\n impedance matching %1 Ohm").arg(z);
++
++  return new QString(
++      "<Qucs Schematic " PACKAGE_VERSION ">\n<Components>\n" + parts +
++      "</Components>\n<Wires>\n" + wires +
++      "</Wires>\n<Diagrams>\n</Diagrams>\n<Paintings>\n" +
++      QStringLiteral("<Text 460 %1 12 #000000 0 \"%2\">\n").arg(y).arg(text) +
++      "</Paintings>\n");
++}
+diff --git a/qucs-filter/multiplexer.h b/qucs-filter/multiplexer.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..66757b3bf451fe1928405960be813118536d620d
+--- /dev/null
++++ b/qucs-filter/multiplexer.h
+@@ -0,0 +1,23 @@
++/*
++ * multiplexer.h - diplexer and triplexer
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef MULTIPLEXER_H
++#define MULTIPLEXER_H
++
++#include "filter.h"
++
++// LC ladder filters having a common input
++class Multiplexer : public Filter {
++public:
++  static QString* createSchematic(tFilter*);
++};
++
++#endif // MULTIPLEXER_H
+diff --git a/qucs-filter/prototype.cpp b/qucs-filter/prototype.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8f174b5b6e25dfb505d6fb65838e40be40e563e
+--- /dev/null
++++ b/qucs-filter/prototype.cpp
+@@ -0,0 +1,187 @@
++/*
++ * prototype.cpp - low-pass prototypes calculated from the poles
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#include "prototype.h"
++
++#include <cmath>
++
++namespace prototype {
++
++typedef long double Real;
++typedef std::complex<Real> Complex;
++typedef std::vector<Real> Polynomial; // item i is the coefficient of s^i
++
++/*
++ * Characteristic function of the optimum filter and its derivative. The
++ * argument is the square of the angular frequency.
++ *   A. Papoulis, "Optimum Filters with Monotonic Response", Proceedings of the
++ *   IRE, vol. 46, no. 3, pp. 606-609, March 1958.
++ *   M. Fukada, "Optimum Filters of Even Orders with Monotonic Response", IRE
++ *   Transactions on Circuit Theory, vol. 6, no. 3, pp. 277-281, Sept. 1959.
++ */
++static Complex integrand(int order, Complex t) {
++  const bool odd = order & 1;
++  const int last = (order - 1) / 2;
++  Complex p0 = 1.0L, p1 = t, sum = 0.0L;
++  for (int i = 0; i <= last; i++) { // p0 is the Legendre polynomial P_i
++    if (odd || ((last - i) & 1) == 0) {
++      sum += Real(2 * i + 1) * p0;
++    }
++    const Complex p2 =
++        (Real(2 * i + 3) * t * p1 - Real(i + 1) * p0) / Real(i + 2);
++    p0 = p1;
++    p1 = p2;
++  }
++  const Real n = last + 1;
++  return odd ? sum * sum / (2.0L * n * n)
++             : (t + Real(1.0L)) * sum * sum / (n * (n + 1.0L));
++}
++
++static Complex characteristic(int order, Complex x, Complex& derivative) {
++  // Gauss-Legendre integration is exact for polynomials
++  const Real PI    = std::acos(-1.0L);
++  const Complex dt = x; // half length of the path from -1 to 2x-1
++  const int n      = order / 2 + 1;
++  Complex sum      = 0.0L;
++  for (int i = 0; i < n; i++) {
++    Real z = std::cos(PI * (i + 0.75L) / (n + 0.5L)), slope = 1.0L;
++    for (int k = 0; k < 10; k++) {
++      Real p0 = 1.0L, p1 = z;
++      for (int m = 2; m <= n; m++) {
++        const Real p2 = ((2 * m - 1) * z * p1 - (m - 1) * p0) / m;
++        p0            = p1;
++        p1            = p2;
++      }
++      slope = n * (z * p1 - p0) / (z * z - 1.0L);
++      z -= p1 / slope;
++    }
++    sum += 2.0L / ((1.0L - z * z) * slope * slope) *
++           integrand(order, dt * (z + 1.0L) - Real(1.0L));
++  }
++  derivative = 2.0L * integrand(order, 2.0L * x - Real(1.0L));
++  return sum * dt;
++}
++
++/*
++ * Solves "characteristic + offset = 0" (method of Ehrlich and Aberth). The
++ * first "zeros" solutions are known to be zero. The result contains the
++ * solutions having a negative real part in the s-plane.
++ */
++static std::vector<Complex> solve(int order, Real offset, int zeros) {
++  std::vector<Complex> x(order, Complex(0.0L));
++  for (int i = zeros; i < order; i++) {
++    x[i] = Complex(0.5L) + std::polar(0.8L, 0.4L + 6.2831853L * i / order);
++  }
++  for (int loop = 0; loop < 200; loop++) {
++    Real change = 0.0L;
++    for (int i = zeros; i < order; i++) {
++      Complex derivative;
++      const Complex value = characteristic(order, x[i], derivative) + offset;
++      if (value == Complex(0.0L)) {
++        continue;
++      }
++      Complex sum = derivative / value;
++      for (int k = 0; k < order; k++) {
++        if (k != i) {
++          sum -= Real(1.0L) / (x[i] - x[k]);
++        }
++      }
++      x[i] -= Real(1.0L) / sum;
++      change =
++          std::max(change, std::abs(sum) > 0 ? 1.0L / std::abs(sum) : 0.0L);
++    }
++    if (change < 1e-17L) {
++      break;
++    }
++  }
++  for (Complex& v : x) {
++    v = -std::sqrt(-v); // x = -s^2
++  }
++  return x;
++}
++
++static Polynomial multiply(const std::vector<Complex>& roots) {
++  std::vector<Complex> c(1, Complex(1.0L));
++  for (const Complex& r : roots) {
++    c.push_back(Complex(0.0L));
++    for (size_t i = c.size() - 1; i > 0; i--) {
++      c[i] = c[i - 1] - r * c[i];
++    }
++    c[0] *= -r;
++  }
++  Polynomial p;
++  for (const Complex& v : c) {
++    p.push_back(v.real());
++  }
++  return p;
++}
++
++/*
++ * Continued fraction of a reactance function. "high" and "low" contain only
++ * even or only odd powers, the degree of "high" is larger by one.
++ */
++static std::vector<double> ladder(Polynomial high, Polynomial low) {
++  std::vector<double> values;
++  for (size_t degree = high.size() - 1; degree > 0; degree--) {
++    const Real g = high[degree] / low[degree - 1];
++    values.push_back(static_cast<double>(g));
++    for (size_t i = degree; i > 0; i--) {
++      high[i] -= g * low[i - 1];
++    }
++    std::swap(high, low);
++  }
++  return values;
++}
++
++std::vector<std::complex<double>> legendrePoles(int order) {
++  std::vector<std::complex<double>> poles;
++  for (const Complex& p : solve(order, 1.0L, 0)) {
++    poles.push_back(std::complex<double>(p));
++  }
++  return poles;
++}
++
++std::vector<double> legendreLadder(int order) {
++  // denominator and numerator of the input reflection coefficient
++  const Polynomial e = multiply(solve(order, 1.0L, 0));
++  const Polynomial f = multiply(solve(order, 0.0L, order & 1 ? 1 : 2));
++
++  Polynomial high(order + 1, 0.0L), low(order + 1, 0.0L);
++  for (int i = 0; i <= order; i++) {
++    if (((order - i) & 1) == 0) {
++      high[i] = e[i] + f[i];
++    } else {
++      low[i] = e[i] - f[i];
++    }
++  }
++  return ladder(high, low);
++}
++
++std::vector<double> singlyTerminated(const std::vector<Factor>& factors) {
++  Polynomial d(1, 1.0L);
++  for (const Factor& f : factors) {
++    const size_t n = d.size();
++    d.resize(n + (f.b == 0.0 ? 1 : 2), 0.0L);
++    for (size_t i = d.size() - 1; i > 0; i--) {
++      d[i] += f.a * d[i - 1] + (i > 1 ? f.b * d[i - 2] : 0.0L);
++    }
++  }
++  const int order = static_cast<int>(d.size()) - 1;
++  Polynomial high(order + 1, 0.0L), low(order + 1, 0.0L);
++  for (int i = 0; i <= order; i++) {
++    (((order - i) & 1) == 0 ? high : low)[i] = d[i];
++  }
++  // the calculation starts at the load
++  const std::vector<double> values = ladder(high, low);
++  return std::vector<double>(values.rbegin(), values.rend());
++}
++
++} // namespace prototype
+diff --git a/qucs-filter/prototype.h b/qucs-filter/prototype.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..6330652ccc8cdde15c0412b2eec9e61ee801beb9
+--- /dev/null
++++ b/qucs-filter/prototype.h
+@@ -0,0 +1,40 @@
++/*
++ * prototype.h - low-pass prototypes calculated from the poles
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef PROTOTYPE_H
++#define PROTOTYPE_H
++
++#include <complex>
++#include <vector>
++
++namespace prototype {
++
++const int MaxLegendreOrder = 15;
++
++/* poles of the optimum filter, cut-off (3dB) is at 1 rad/s */
++std::vector<std::complex<double>> legendrePoles(int order);
++
++/* ladder values between two resistors of 1 ohm */
++std::vector<double> legendreLadder(int order);
++
++/*
++ * Values of a ladder between an ideal voltage source and 1 ohm. The first one
++ * is the series inductance at the source. Each item of "factors" stands for
++ * 1 + a*s + b*s^2 in the denominator of the transfer function.
++ */
++struct Factor {
++  double a, b;
++};
++std::vector<double> singlyTerminated(const std::vector<Factor>& factors);
++
++} // namespace prototype
++
++#endif // PROTOTYPE_H
+diff --git a/qucs-filter/qf_icheb.cpp b/qucs-filter/qf_icheb.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b4489486fe2478381c55fdc19ed233e27d3c57c
+--- /dev/null
++++ b/qucs-filter/qf_icheb.cpp
+@@ -0,0 +1,221 @@
++/*
++ * qf_icheb.cpp - inverse Chebyshev filter
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#include <QString>
++
++#include "qf_icheb.h"
++
++#include <algorithm>
++#include <cmath>
++#include <complex>
++
++namespace qf {
++
++static const qf_float PI = std::acos(qf_float(-1));
++
++icheb::icheb(int order, qf_float amin, qf_float fc, qf_float fs, qf_float imp,
++             qf_float bw, qft type, bool is_tee)
++    : filter(ICHEB, type, imp, fc, bw, is_tee), th_(0), valid_(false) {
++  ord_ = order;
++  if (order < 3 || (order & 1) == 0 || !(amin > 0) || !normalize(fs)) {
++    return;
++  }
++
++  // The zero being next to the pass band should be placed in the middle. If
++  // this leads to negative components, all other sequences are tried.
++  const int m = (ord_ - 1) / 2;
++  std::vector<int> sequence;
++  for (int u = m; u > 0; u -= 2) {
++    sequence.push_back(u);
++  }
++  for (int u = (m & 1) ? 2 : 1; u < m; u += 2) {
++    sequence.push_back(u);
++  }
++  for (int i = 0; i < 1000 && !valid_; i++) {
++    values(amin, sequence);
++    valid_ = check(amin);
++    std::next_permutation(sequence.begin(), sequence.end());
++  }
++  if (valid_) {
++    synth();
++  }
++}
++
++// Calculates the edges of the low-pass prototype.
++bool icheb::normalize(qf_float fs) {
++  if (!(fs > 0)) {
++    return false;
++  }
++  switch (type_) {
++  case LOWPASS:
++    th_ = fc_ / fs;
++    break;
++  case HIGHPASS:
++    th_ = fs / fc_;
++    break;
++  case BANDPASS:
++    th_ = bw_ / std::abs(fs - (fc_ * fc_) / fs);
++    break;
++  case BANDSTOP: // bandwidth becomes distance of pass band edges
++    th_ = bw_ / std::abs(fs - (fc_ * fc_) / fs);
++    bw_ = std::abs(fs - (fc_ * fc_) / fs);
++    break;
++  }
++  return th_ > 0 && th_ < 1;
++}
++
++// Divides by (x - root), the remainder is known to be zero.
++static void divide(std::vector<qf_float>& p, qf_float root) {
++  for (size_t i = p.size() - 1; i > 1; i--) {
++    p[i - 1] += root * p[i];
++  }
++  p.erase(p.begin());
++}
++
++static qf_float eval(const std::vector<qf_float>& p, qf_float x) {
++  qf_float y = 0;
++  for (size_t i = p.size(); i > 0; i--) {
++    y = y * x + p[i - 1];
++  }
++  return y;
++}
++
++// The stop band edge is at 1 rad/s:
++//   |S21|^2 = 1 / (1 + 1/(c*T(1/w))^2),  T = Chebyshev polynomial
++// The input admittance with open output is s*N(s^2)/D(s^2). The transmission
++// zeros are extracted from it like described for Cauer filters by:
++//   R. Saal, E. Ulbrich, "On the Design of Filters by Synthesis", IRE
++//   Transactions on Circuit Theory, vol. 5, no. 4, pp. 284-327, Dec. 1958.
++void icheb::values(qf_float amin, const std::vector<int>& sequence) {
++  // The poles are the reciprocals of the ones of a Chebyshev filter.
++  const qf_float n        = ord_;
++  const qf_float ripple   = sqrt(pow(qf_float(10), amin / 10) - 1);
++  const qf_float angle    = asinh(ripple * cosh(n * acosh(1 / th_))) / n;
++  std::vector<qf_float> e = {1 / sinh(angle), 1}; // denominator of S21
++  for (unsigned u = 1; u <= (ord_ - 1) / 2; u++) {
++    const qf_float a = cos(u * PI / n);
++    const qf_float c = 1 / (cosh(angle) * cosh(angle) - a * a);
++    const qf_float b = 2 * a * sinh(angle) * c;
++    e.insert(e.begin(), 2, 0);
++    for (size_t i = 0; i + 1 < e.size(); i++) {
++      e[i] += b * e[i + 1] + (i + 2 < e.size() ? c * e[i + 2] : 0);
++    }
++  }
++  // The numerator of S11 is s^n.
++  e.back() += 1;
++  std::vector<qf_float> N, D;
++  for (size_t i = 0; i < e.size(); i += 2) {
++    D.push_back(e[i]);
++    N.push_back(e[i + 1]);
++  }
++
++  proto_subsecs_.clear();
++  for (int u : sequence) {
++    const qf_float a = cos((2 * u - 1) * PI / (2 * n));
++    const qf_float x = -1 / (a * a);
++
++    // remove shunt capacitor to get a zero at the wanted frequency
++    subsection shunt;
++    shunt.wiring  = Wiring::SHUNT;
++    shunt.content = Content::CAPA;
++    shunt.capa_v  = eval(N, x) / eval(D, x);
++    for (size_t i = 0; i < D.size(); i++) {
++      N[i] -= shunt.capa_v * D[i];
++    }
++    divide(N, x);
++
++    // remove series resonator
++    subsection series;
++    series.wiring  = Wiring::SERIES;
++    series.content = Content::PARA_CAPA_INDUC;
++    series.capa_v  = x * eval(N, x) / eval(D, x);
++    series.indc_v  = -1 / (series.capa_v * x);
++    for (size_t i = 0; i < N.size(); i++) {
++      D[i + 1] -= N[i] / series.capa_v;
++    }
++    divide(D, x);
++
++    proto_subsecs_.push_back(shunt);
++    proto_subsecs_.push_back(series);
++  }
++  subsection last;
++  last.wiring  = Wiring::SHUNT;
++  last.content = Content::CAPA;
++  last.capa_v  = N[0] / D[0];
++  proto_subsecs_.push_back(last);
++
++  // change reference frequency to pass band edge
++  for (subsection& v : proto_subsecs_) {
++    v.capa_v *= th_;
++    v.indc_v *= th_;
++  }
++}
++
++// Returns false, if a component is negative or if the calculation wasn't
++// accurate enough.
++bool icheb::check(qf_float amin) const {
++  typedef std::complex<qf_float> complex;
++  for (const subsection& v : proto_subsecs_) {
++    if (!(v.capa_v > 0 && v.indc_v >= 0)) {
++      return false;
++    }
++  }
++
++  // Chebyshev polynomial, argument is stop band edge divided by frequency
++  auto chebyshev = [this](qf_float x) {
++    return x > 1 ? cosh(ord_ * acosh(x)) : cos(ord_ * acos(x));
++  };
++  for (qf_float w = 0.05; w < 3 / th_; w *= 1.05) {
++    complex voltage = 1, current = 1; // starting at the output
++    for (size_t i = proto_subsecs_.size(); i > 0; i--) {
++      const subsection& v = proto_subsecs_[i - 1];
++      const complex y(0, w * v.capa_v);
++      if (v.wiring == Wiring::SHUNT) {
++        current += y * voltage;
++      } else {
++        voltage += current / (y + complex(0, -1 / (w * v.indc_v)));
++      }
++    }
++    const qf_float d = chebyshev(1 / th_) / chebyshev(1 / (w * th_));
++    const qf_float wanted =
++        1 / sqrt(1 + (pow(qf_float(10), amin / 10) - 1) * d * d);
++    if (!(std::abs(2 / std::abs(voltage + current) - wanted) < 1e-4)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++void icheb::synth() {
++  for (subsection& v : proto_subsecs_) {
++    switch (type_) {
++    case LOWPASS:
++      v.transform_lp(subsecs_, imp_, fc_);
++      break;
++    case HIGHPASS:
++      v.transform_hp(subsecs_, imp_, fc_);
++      break;
++    case BANDPASS:
++      v.transform_bp(subsecs_, imp_, fc_, bw_);
++      break;
++    case BANDSTOP:
++      v.transform_bs(subsecs_, imp_, fc_, bw_);
++      break;
++    }
++  }
++  if (is_tee_) {
++    for (subsection& v : subsecs_) {
++      v.pi_tee_switch();
++    }
++  }
++}
++
++} // namespace qf
+diff --git a/qucs-filter/qf_icheb.h b/qucs-filter/qf_icheb.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e63c721e32bb5f528c5f95e04170b54c2f42f2e
+--- /dev/null
++++ b/qucs-filter/qf_icheb.h
+@@ -0,0 +1,43 @@
++/*
++ * qf_icheb.h - inverse Chebyshev filter
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef QF_ICHEB_H
++#define QF_ICHEB_H
++
++#include "qf_filter.h"
++
++#include <vector>
++
++namespace qf {
++
++class icheb : public filter {
++public:
++  /* attenuation in dB at the pass band edge, order must be odd */
++  icheb(int order, qf_float amin, qf_float fc, qf_float fs, qf_float imp,
++        qf_float bw, qft type, bool is_tee);
++
++  /* false, if the filter can't be realized */
++  bool valid() const { return valid_; }
++
++  virtual void synth();
++
++private:
++  qf_float th_; // pass band edge divided by stop band edge
++  bool valid_;
++
++  bool normalize(qf_float fs);
++  void values(qf_float amin, const std::vector<int>& sequence);
++  bool check(qf_float amin) const;
++};
++
++} // namespace qf
++
++#endif // QF_ICHEB_H
+diff --git a/qucs-filter/quarterwave_filter.cpp b/qucs-filter/quarterwave_filter.cpp
+index 081a0179fe9568b5df5082685652df52808043a2..75a373981d453976841cad3bccf8ffb6ae94bec5 100644
+--- a/qucs-filter/quarterwave_filter.cpp
++++ b/qucs-filter/quarterwave_filter.cpp
+@@ -156,6 +156,7 @@ QString *QuarterWave_Filter::createSchematic(tFilter *Filter, tSubstrate *Substr
+     case TYPE_BESSEL: *s += QStringLiteral("Bessel"); break;
+     case TYPE_BUTTERWORTH: *s += QStringLiteral("Butterworth"); break;
+     case TYPE_CHEBYSHEV: *s += QStringLiteral("Chebyshev"); break;
++    case TYPE_LEGENDRE: *s += QStringLiteral("Legendre"); break;
+   }
+   *s += QStringLiteral(" %1Hz...%2Hz \\n ").arg(num2str(Filter->Frequency)).arg(num2str(Filter->Frequency2));
+   *s += QStringLiteral("Impedance matching %3 Ohm\">\n").arg(Filter->Impedance);
+diff --git a/qucs-filter/qucsfilter.cpp b/qucs-filter/qucsfilter.cpp
+index b320efa9141824344fa19a996dbedf110a2533bd..8587e1eb9c878fa73bee15b62f31254493c4a0e4 100644
+--- a/qucs-filter/qucsfilter.cpp
++++ b/qucs-filter/qucsfilter.cpp
+@@ -33,10 +33,14 @@
+ #include "cline_filter.h"
+ #include "stepz_filter.h"
+ #include "quarterwave_filter.h"
++#include "multiplexer.h"
++#include "prototype.h"
++#include "resonator_filter.h"
+ 
+ #include "qf_poly.h"
+ #include "qf_filter.h"
+ #include "qf_cauer.h"
++#include "qf_icheb.h"
+ #include "qucsfilter.h"
+ #include "helpdialog.h"
+ #include "material_props.h"
+@@ -112,6 +116,7 @@ QucsFilter::QucsFilter()
+   ComboRealize->addItem("Quarter wave");
+   ComboRealize->addItem("Quarter wave microstrip");
+   ComboRealize->addItem("Equation-defined");
++  ComboRealize->addItem("Coupled LC resonators");
+ 
+   // microstrip filters cannot be implemented with SPICE
+   /*if (QucsSettings.DefaultSimulator != spicecompat::simQucsator) {
+@@ -134,6 +139,8 @@ QucsFilter::QucsFilter()
+   ComboType->addItem("Butterworth");
+   ComboType->addItem("Chebyshev");
+   ComboType->addItem("Cauer");
++  ComboType->addItem("Legendre");
++  ComboType->addItem("Inverse Chebyshev");
+   gbox1->addWidget(ComboType, 1,1);
+   connect(ComboType, SIGNAL(activated(int)), SLOT(slotTypeChanged(int)));
+ 
+@@ -144,6 +151,8 @@ QucsFilter::QucsFilter()
+   ComboClass->addItem(tr("High pass"));
+   ComboClass->addItem(tr("Band pass"));
+   ComboClass->addItem(tr("Band stop"));
++  ComboClass->addItem(tr("Diplexer"));
++  ComboClass->addItem(tr("Triplexer"));
+   gbox1->addWidget(ComboClass, 2,1);
+   connect(ComboClass, SIGNAL(activated(int)), SLOT(slotClassChanged(int)));
+ 
+@@ -220,6 +229,14 @@ QucsFilter::QucsFilter()
+   LabelOhm = new QLabel("Ohm", this);
+   gbox1->addWidget(LabelOhm, 9,2);
+ 
++  LabelResonator = new QLabel(tr("Resonator reactance:"), this);
++  gbox1->addWidget(LabelResonator, 10,0);
++  EditResonator = new QLineEdit("50", this);
++  EditResonator->setValidator(DoubleVal);
++  gbox1->addWidget(EditResonator, 10,1);
++  LabelResonator_Ohm = new QLabel("Ohm", this);
++  gbox1->addWidget(LabelResonator_Ohm, 10,2);
++
+   // ...........................................................
+   box2 = new QGroupBox(tr("Microstrip Substrate"), this);
+   box2->setEnabled(false);
+@@ -292,6 +309,7 @@ QucsFilter::QucsFilter()
+   // -------  finally set initial state  --------
+   slotTypeChanged(0);
+   slotClassChanged(0);
++  slotRealizationChanged(0);
+ }
+ 
+ QucsFilter::~QucsFilter()
+@@ -395,8 +413,32 @@ QString * QucsFilter::calculateFilter(struct tFilter * Filter)
+       case 10:  // equation defined filter
+         s = Equation_Filter::createSchematic(Filter);
+         return s;
++      case 11:  // coupled LC resonators
++        s = Resonator_Filter::createSchematic(Filter);
++        return s;
++    }
+ 
++    if (Filter->Class == CLASS_DIPLEXER || Filter->Class == CLASS_TRIPLEXER) {
++      return Multiplexer::createSchematic(Filter);
++    }
+ 
++    if (Filter->Type == TYPE_ICHEBYSHEV) {
++      static const qf::qft types[] = {qf::LOWPASS, qf::HIGHPASS, qf::BANDPASS,
++                                      qf::BANDSTOP};
++      double fc = Filter->Frequency;
++      double bw = 0.0;
++      if (Filter->Class == CLASS_BANDPASS || Filter->Class == CLASS_BANDSTOP) {
++        fc = sqrt(Filter->Frequency * Filter->Frequency2);
++        bw = Filter->Frequency2 - Filter->Frequency;
++      }
++      qf::icheb F(Filter->Order, Filter->Ripple, fc, Filter->Frequency3,
++                  Filter->Impedance, bw, types[Filter->Class],
++                  ComboRealize->currentIndex() == 1);
++      if (!F.valid()) {
++        setError(tr("Filter can't be realized with these values."));
++        return NULL;
++      }
++      return new QString(F.to_qucs());
+     }
+ 
+     if (Filter->Type != TYPE_CAUER) {
+@@ -466,6 +508,7 @@ void QucsFilter::slotCalculate()
+   Filter.Frequency = CornerFreq;
+   Filter.Frequency2 = StopFreq;
+   Filter.Frequency3 = BandStopFreq;
++  Filter.Resonator = EditResonator->text().toDouble();
+ 
+   if(EditStop->isEnabled())
+     if(Filter.Frequency >= Filter.Frequency2) {
+@@ -484,6 +527,27 @@ void QucsFilter::slotCalculate()
+     }
+   }
+ 
++  if(Filter.Type == TYPE_LEGENDRE) if(Filter.Order > prototype::MaxLegendreOrder) {
++    setError(tr("Legendre filter order must not be greater than %1.")
++             .arg(prototype::MaxLegendreOrder));
++    return;
++  }
++
++  if((Filter.Type == TYPE_CAUER) || (Filter.Type == TYPE_ICHEBYSHEV)) {
++    if((ComboRealize->currentIndex() > 1) || (Filter.Class >= CLASS_DIPLEXER)) {
++      setError(tr("This filter type can only be realized as single LC ladder."));
++      return;
++    }
++  }
++  if(Filter.Type == TYPE_ICHEBYSHEV) if((Filter.Order & 1) == 0) {
++    setError(tr("Order of inverse Chebyshev filters must be odd."));
++    return;
++  }
++  if(EditResonator->isEnabled()) if(!(Filter.Resonator > 0.0)) {
++    setError(tr("Resonator reactance must be greater than zero."));
++    return;
++  }
++
+   QString * s = calculateFilter(&Filter);
+   if(!s) return;
+ 
+@@ -525,12 +589,14 @@ void QucsFilter::slotTypeChanged(int index)
+   switch(index) {
+     case TYPE_BESSEL:
+     case TYPE_BUTTERWORTH:
++    case TYPE_LEGENDRE:
+ 	LabelRipple->setEnabled(false);
+ 	EditRipple->setEnabled(false);
+ 	LabelRipple_dB->setEnabled(false);
+ 	break;
+     case TYPE_CHEBYSHEV:
+     case TYPE_CAUER:
++    case TYPE_ICHEBYSHEV:
+ 	LabelRipple->setEnabled(true);
+ 	EditRipple->setEnabled(true);
+ 	LabelRipple_dB->setEnabled(true);
+@@ -552,9 +618,9 @@ void QucsFilter::slotTypeChanged(int index)
+     LabelAtten->setEnabled(false);
+     EditAtten->setEnabled(false);
+     LabelAtten_dB->setEnabled(false);
+-    LabelBandStop->setEnabled(false);
+-    EditBandStop->setEnabled(false);
+-    ComboBandStop->setEnabled(false);
++    LabelBandStop->setEnabled(index == TYPE_ICHEBYSHEV);
++    EditBandStop->setEnabled(index == TYPE_ICHEBYSHEV);
++    ComboBandStop->setEnabled(index == TYPE_ICHEBYSHEV);
+   }
+ }
+ 
+@@ -564,6 +630,7 @@ void QucsFilter::slotClassChanged(int index)
+   switch(index) {
+     case CLASS_LOWPASS:
+     case CLASS_HIGHPASS:
++    case CLASS_DIPLEXER:
+       LabelStop->setEnabled(false);
+       EditStop->setEnabled(false);
+       ComboStop->setEnabled(false);
+@@ -571,6 +638,7 @@ void QucsFilter::slotClassChanged(int index)
+       break;
+     case CLASS_BANDPASS:
+     case CLASS_BANDSTOP:
++    case CLASS_TRIPLEXER:
+       LabelStop->setEnabled(true);
+       EditStop->setEnabled(true);
+       ComboStop->setEnabled(true);
+@@ -585,6 +653,14 @@ void QucsFilter::slotClassChanged(int index)
+     LabelBandStop->setText(tr("Pass band frequency:"));
+     LabelRipple->setText(tr("Pass band attenuation:"));
+   }
++
++  // several filters with common input exist as LC ladder (tee type) only
++  const bool multiplexer = (index == CLASS_DIPLEXER) || (index == CLASS_TRIPLEXER);
++  if (multiplexer) {
++    ComboRealize->setCurrentIndex(1);
++    box2->setEnabled(false);
++  }
++  ComboRealize->setEnabled(!multiplexer);
+ }
+ 
+ // ************************************************************
+@@ -604,9 +680,19 @@ void QucsFilter::slotRealizationChanged(int index)
+     slotClassChanged(CLASS_LOWPASS);
+     ComboClass->setEnabled(false);
+   }
++  else if(index == 11) {  // set to coupled resonators?
++    // set to bandpass fixed
++    ComboClass->setCurrentIndex(CLASS_BANDPASS);
++    slotClassChanged(CLASS_BANDPASS);
++    ComboClass->setEnabled(false);
++  }
+   else
+     ComboClass->setEnabled(true);
+ 
++  LabelResonator->setEnabled(index == 11);
++  EditResonator->setEnabled(index == 11);
++  LabelResonator_Ohm->setEnabled(index == 11);
++
+   if((index == 3)||(index == 5)||(index == 7)||(index == 9))
+     box2->setEnabled(true);
+   else
+diff --git a/qucs-filter/qucsfilter.h b/qucs-filter/qucsfilter.h
+index d7f2a2c2be6ab4c5b6f96c574c1f78446c6d9454..68342771df011aa253407e75490d3f831972f48f 100644
+--- a/qucs-filter/qucsfilter.h
++++ b/qucs-filter/qucsfilter.h
+@@ -73,9 +73,10 @@ private:
+   QGroupBox *box1, *box2;
+   QComboBox *ComboRealize, *ComboType, *ComboClass, *ComboCorner, *ComboStop, *ComboBandStop, *ComboEr;
+   QLineEdit *EditOrder, *EditCorner, *EditStop, *EditRipple, *EditImpedance, *EditThickness, *EditHeight, *EditMinWidth, *EditMaxWidth;
+-  QLineEdit *EditAtten, *EditBandStop;
++  QLineEdit *EditAtten, *EditBandStop, *EditResonator;
+   QLabel *LabelRipple, *LabelRipple_dB, *LabelStart, *LabelStop, *LabelResult;
+   QLabel *LabelAtten, *LabelAtten_dB, *LabelBandStop, *LabelOrder, *LabelImpedance, *LabelOhm;
++  QLabel *LabelResonator, *LabelResonator_Ohm;
+   QIntValidator *IntVal;
+   QDoubleValidator *DoubleVal;
+ };
+diff --git a/qucs-filter/resonator_filter.cpp b/qucs-filter/resonator_filter.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..62e0393aa58e56a7b178cabc1601a17200872387
+--- /dev/null
++++ b/qucs-filter/resonator_filter.cpp
+@@ -0,0 +1,144 @@
++/*
++ * resonator_filter.cpp - band pass with coupled LC resonators
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifdef HAVE_CONFIG_H
++#include <config.h>
++#endif
++
++#include "../qucs/extsimkernels/spicecompat.h"
++#include "qucsfilter.h"
++#include "resonator_filter.h"
++
++#include <QMessageBox>
++#include <QString>
++
++#include <vector>
++
++// ====================================================================
++// Creates a band-pass filter for small bandwidths. All inductors have the
++// same value.
++//   G. L. Matthaei, L. Young, E. M. T. Jones, "Microwave Filters,
++//   Impedance-Matching Networks, and Coupling Structures", section 8.11,
++//   McGraw-Hill, 1964.
++// Input parameters:
++//       Impedance  - input and output reference impedance in ohms
++//       Resonator  - reactance of the inductors at center frequency in ohms
++//       Order      - order of the filter
++//       Frequency  - band start frequency
++//       Frequency2 - band stop frequency
++QString* Resonator_Filter::createSchematic(tFilter* Filter) {
++  const int n        = Filter->Order;
++  const double omega = 2.0 * pi * sqrt(Filter->Frequency * Filter->Frequency2);
++  const double width =
++      2.0 * pi * (Filter->Frequency2 - Filter->Frequency) / omega;
++  const double y0 = 1.0 / Filter->Impedance;
++  const double b  = 1.0 / Filter->Resonator;
++
++  // admittance inverters, the first and last one are at the terminations
++  std::vector<double> g(1, 1.0);
++  for (int i = 0; i < n; i++) {
++    g.push_back(getNormValue(i, Filter));
++    if (g.back() > 1e30) {
++      return NULL;
++    }
++  }
++  g.push_back(1.0);
++
++  bool possible = true;
++  std::vector<double> coupling;                // series capacitors
++  std::vector<double> shunt(n + 2, b / omega); // items 1...n
++  for (int i = 0; i <= n; i++) {
++    const bool end = i == 0 || i == n;
++    double c       = width * b / sqrt(g[i] * g[i + 1]) / omega;
++    double load    = c; // capacitance seen by the resonators
++    if (end) {
++      const double j = sqrt(y0 * b * width / (g[i] * g[i + 1])) / y0;
++      possible       = possible && j < 1.0;
++      c              = y0 * j / sqrt(1.0 - j * j) / omega;
++      load           = c * (1.0 - j * j);
++    }
++    coupling.push_back(c);
++    shunt[i] -= load;
++    shunt[i + 1] -= load;
++  }
++  for (int i = 1; i <= n; i++) {
++    possible = possible && shunt[i] > 0.0;
++  }
++  if (!possible) {
++    QMessageBox::critical(
++        0, QObject::tr("Error"),
++        QObject::tr("Bandwidth is too large for this filter. "
++                    "A smaller resonator reactance may help."));
++    return NULL;
++  }
++
++  QString parts, wires;
++  auto port = [&](int number, int x) {
++    parts += QStringLiteral("<Pac P%1 1 %2 320 18 -26 0 1 \"%1\" 1 \"%3 Ohm\" "
++                            "1 \"0 dBm\" 0 \"1 GHz\" 0>\n"
++                            "<GND * 1 %2 350 0 0 0 0>\n")
++                 .arg(number)
++                 .arg(x)
++                 .arg(Filter->Impedance);
++    wires += getWireString(x, 240, x, 290);
++  };
++  port(1, 60);
++  for (int i = 0; i <= n; i++) {
++    const int x = 60 + 160 * i;
++    parts += QStringLiteral("<C C1 1 %1 240 -26 -50 0 0 \"%2F\" 1>\n")
++                 .arg(x + 70)
++                 .arg(num2str(coupling[i]));
++    wires += getWireString(x, 240, x + 40, 240);
++    wires += getWireString(x + 100, 240, x + 160, 240);
++    if (i < n) {
++      parts += QStringLiteral("<C C1 1 %1 320 -26 -60 0 1 \"%3F\" 1>\n"
++                              "<L L1 1 %2 320 17 -26 0 1 \"%4H\" 1>\n"
++                              "<GND * 1 %2 350 0 0 0 0>\n")
++                   .arg(x + 120)
++                   .arg(x + 160)
++                   .arg(num2str(shunt[i + 1]))
++                   .arg(num2str(1.0 / (b * omega)));
++      wires += getWireString(x + 160, 240, x + 160, 290);
++      wires += getWireString(x + 120, 290, x + 160, 290);
++      wires += getWireString(x + 120, 350, x + 160, 350);
++    }
++  }
++  port(2, 60 + 160 * (n + 1));
++
++  // create the Qucs schematic
++  const double span = Filter->Frequency2 - Filter->Frequency;
++  parts += QStringLiteral("<.SP SP1 1 70 420 0 67 0 0 \"lin\" 1 \"%1Hz\" 1 "
++                          "\"%2Hz\" 1 \"401\" 1 \"no\" 0 \"1\" 0 \"2\" 0>\n")
++               .arg(num2str(std::max(0.1 * Filter->Frequency,
++                                     Filter->Frequency - 2.0 * span)))
++               .arg(num2str(Filter->Frequency2 + 2.0 * span));
++  if (QucsSettings.DefaultSimulator == spicecompat::simQucsator) {
++    parts += "<Eqn Eqn1 1 290 430 -28 15 0 0 \"dBS21=dB(S[2,1])\" 1 "
++             "\"dBS11=dB(S[1,1])\" 1 \"yes\" 0>\n";
++  } else if (QucsSettings.DefaultSimulator == spicecompat::simNgspice) {
++    parts += "<NutmegEq NutmegEq1 1 290 430 -28 15 0 0 \"SP1\" 1 "
++             "\"dBS21=dB(S_2_1)\" 1 \"dBS11=dB(S_1_1)\" 1>\n";
++  }
++
++  const QString text =
++      getTypeName(Filter) +
++      QStringLiteral(" band-pass filter with coupled resonators \\n "
++                     "%1Hz...%2Hz, \\n impedance matching %3 Ohm")
++          .arg(num2str(Filter->Frequency))
++          .arg(num2str(Filter->Frequency2))
++          .arg(Filter->Impedance);
++  return new QString(
++      "<Qucs Schematic " PACKAGE_VERSION ">\n<Components>\n" + parts +
++      "</Components>\n<Wires>\n" + wires +
++      "</Wires>\n<Diagrams>\n</Diagrams>\n<Paintings>\n" +
++      QStringLiteral("<Text 460 420 12 #000000 0 \"%1\">\n").arg(text) +
++      "</Paintings>\n");
++}
+diff --git a/qucs-filter/resonator_filter.h b/qucs-filter/resonator_filter.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c2ec9cb91cb486fdd4d9c6324e67cea58d8c6ce
+--- /dev/null
++++ b/qucs-filter/resonator_filter.h
+@@ -0,0 +1,23 @@
++/*
++ * resonator_filter.h - band pass with coupled LC resonators
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ */
++
++#ifndef RESONATOR_FILTER_H
++#define RESONATOR_FILTER_H
++
++#include "filter.h"
++
++// parallel LC resonators being coupled by capacitors
++class Resonator_Filter : public Filter {
++public:
++  static QString* createSchematic(tFilter*);
++};
++
++#endif // RESONATOR_FILTER_H
+diff --git a/qucs-filter/stepz_filter.cpp b/qucs-filter/stepz_filter.cpp
+index 1e0c058007e17a8fd6eab764ddbb526b342cdb0d..6f407b59488dcedefc06887c6d7723f6744afd2b 100644
+--- a/qucs-filter/stepz_filter.cpp
++++ b/qucs-filter/stepz_filter.cpp
+@@ -130,6 +130,7 @@ QString* StepImpedance_Filter::createSchematic(tFilter *Filter, tSubstrate *Subs
+     case TYPE_BESSEL:      *s += QStringLiteral("Bessel"); break;
+     case TYPE_BUTTERWORTH: *s += QStringLiteral("Butterworth"); break;
+     case TYPE_CHEBYSHEV:   *s += QStringLiteral("Chebyshev"); break;
++    case TYPE_LEGENDRE:    *s += QStringLiteral("Legendre"); break;
+   }
+ 
+   *s += QStringLiteral(" %1Hz...%2Hz \\n ").arg(num2str(Filter->Frequency)).arg(num2str(Filter->Frequency2));

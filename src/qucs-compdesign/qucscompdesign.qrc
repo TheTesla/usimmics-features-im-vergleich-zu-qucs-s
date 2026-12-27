@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/">
+        <file>bitmaps/coil_cylinder.png</file>
+        <file>bitmaps/coil_cone.png</file>
+        <file>bitmaps/coil_bundle.png</file>
+        <file>bitmaps/coil_spiral.png</file>
+        <file>bitmaps/coil_square.png</file>
+        <file>bitmaps/cap_plate.png</file>
+        <file>bitmaps/cap_strips.png</file>
+        <file>bitmaps/cap_interdigital.png</file>
+        <file>bitmaps/cavity_box.png</file>
+        <file>bitmaps/cavity_cylinder.png</file>
+        <file>bitmaps/big.qucs.xpm</file>
+    </qresource>
+</RCC>

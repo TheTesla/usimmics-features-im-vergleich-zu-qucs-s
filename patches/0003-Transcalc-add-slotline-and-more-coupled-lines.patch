@@ -1,0 +1,1798 @@
+From e7f89274f7b46d0b1a5f18b086f891f4feccb8ad Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 19:39:44 +0000
+Subject: [PATCH 3/6] Transcalc: add slotline and more coupled lines
+
+- slotline, full-wave analysis with Galerkin's method in spectral domain
+- coupled stripline according to Cohn
+- coupled coplanar waveguide with and without metal on the bottom
+- synthesis for all of them
+- clipboard export uses the ideal transmission line components
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01FuNCM7376qGwYDjXaUPbSb
+---
+ qucs-transcalc/CMakeLists.txt          |   8 +
+ qucs-transcalc/bitmaps/c_cpw.png       | Bin 0 -> 2518 bytes
+ qucs-transcalc/bitmaps/c_cpw_back.png  | Bin 0 -> 2570 bytes
+ qucs-transcalc/bitmaps/c_stripline.png | Bin 0 -> 2190 bytes
+ qucs-transcalc/bitmaps/slotline.png    | Bin 0 -> 1837 bytes
+ qucs-transcalc/c_coplanar.cpp          | 262 ++++++++++++++++++++
+ qucs-transcalc/c_coplanar.h            |  44 ++++
+ qucs-transcalc/c_stripline.cpp         | 155 ++++++++++++
+ qucs-transcalc/c_stripline.h           |  39 +++
+ qucs-transcalc/coupledline.cpp         | 195 +++++++++++++++
+ qucs-transcalc/coupledline.h           |  68 +++++
+ qucs-transcalc/qucstrans.cpp           | 252 +++++++++++++++++++
+ qucs-transcalc/qucstrans.h             |   6 +-
+ qucs-transcalc/qucstrans_.qrc          |   4 +
+ qucs-transcalc/slotline.cpp            | 328 +++++++++++++++++++++++++
+ qucs-transcalc/slotline.h              |  57 +++++
+ 16 files changed, 1417 insertions(+), 1 deletion(-)
+ create mode 100644 qucs-transcalc/bitmaps/c_cpw.png
+ create mode 100644 qucs-transcalc/bitmaps/c_cpw_back.png
+ create mode 100644 qucs-transcalc/bitmaps/c_stripline.png
+ create mode 100644 qucs-transcalc/bitmaps/slotline.png
+ create mode 100644 qucs-transcalc/c_coplanar.cpp
+ create mode 100644 qucs-transcalc/c_coplanar.h
+ create mode 100644 qucs-transcalc/c_stripline.cpp
+ create mode 100644 qucs-transcalc/c_stripline.h
+ create mode 100644 qucs-transcalc/coupledline.cpp
+ create mode 100644 qucs-transcalc/coupledline.h
+ create mode 100644 qucs-transcalc/slotline.cpp
+ create mode 100644 qucs-transcalc/slotline.h
+
+diff --git a/qucs-transcalc/CMakeLists.txt b/qucs-transcalc/CMakeLists.txt
+index 2453269a9ee0a3a2021d9c037c30253d08bd83e5..008168e1b1da26cc2ebb5ee6cb01a8247e7bc332 100644
+--- a/qucs-transcalc/CMakeLists.txt
++++ b/qucs-transcalc/CMakeLists.txt
+@@ -91,6 +91,10 @@ SET(QUCSTRANS_HDRS
+   stripline.h
+   substratelib.h
+   twistedpair.h
++  slotline.h
++  coupledline.h
++  c_stripline.h
++  c_coplanar.h
+   units.h
+ )
+ 
+@@ -110,6 +114,10 @@ SET( LIB_SRC
+   transline.cpp
+   stripline.cpp
+   twistedpair.cpp
++  slotline.cpp
++  coupledline.cpp
++  c_stripline.cpp
++  c_coplanar.cpp
+ )
+ 
+ SET(RESOURCES qucstrans_.qrc)
+diff --git a/qucs-transcalc/bitmaps/c_cpw.png b/qucs-transcalc/bitmaps/c_cpw.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..66452ebea481759fb23d5245dfc83e3286af025a
+GIT binary patch
+literal 2518
+zcmd5;{Xf&~9@nWHbesv{g<7{pvY3*Yhs~`fNg)p*k432vwUo87j-n*oCat9<%5i&~
+zhj8PI8}s~B<VMU4GxIbv4`H)2xBYORzu=tL>$<+*_w{*w-tYJKx<23U^}XU8?QP`c
+z)a9h4q~vYSp`FC{j_oe<H}Tbhyci%QB}=hITe(EMo2Pr;^a?-pJC6ZLkhRSw71*bh
+zw3X*HUDJ5f*0yKLikG3F9IY#34L-j=^0r68>)M-Z)(Z8{92IV5eS78vMrXyhN2@9v
+zLy&Vct_0IlZ})xiE6Yeb^|k|E3i1yWok}5NHYxm`&b24!blOboFgI#V0}VKkOS;N?
+z9Qzd3q(3xYQoH|u+w|jcyZx%s<4GX7y_WILYVAgi=OOqhZROaeS46$6DF;D}w#9-~
+zeTPHJK&sJ0CLRohSC~#UD8`|g7m|iU54Fw~ysKov54#~IAkz1&?tDam?H+Y?^!2Nb
+zcX_#C669MCbR)E!1a;Nc?ZKGfm}FAScCZpO+pWc_Fn!<9+R;$iEdBH~iFVKOxSx+J
+z7o$h-EJF?qJ~reNr}yn6x?MY*-oett*G(YQO)y<O#yZkn&?(%;<aMT(|1}w`{>ap{
+z+!5G5wz`t*60ubR%a({YCGY^BC?kR4e8u@4NAwDSE;C#z2`fBt;st=FN?;~{&XK?>
+z0R2${djZJu4vqFJpBT1p$E}0iFRJ)RKt_cnTSrf6|D<x(N2S|Xr#Wm{PcB=+EC(R3
+zBuoUKIJPtWxD#ycT@sOr9=mAe9paT_(hq}|!0~rM7d~slcx#d=X0ickQLRmY!?h2~
+zaSKIDieQP#d;UgC<;&i$d9A}9#2wo7r2BZrj`i1OfEIam^7`-y?dNX6U^hU!E*^=O
+zEVBk1mnK<+JU%h^Pc@dkdy`TYw(5Sd-zTgsD-il;S!nMfuozg}5m=6+8rB0b5U}1>
+z{7JB5c0~_sJLJC|Hj$wYTbK|3(l+PyV?8$ZG#uB>U#=dV8RVOv!2wlB@e6V_Y~}JF
+zm0s%)wNdwfg^~ebJJfBY2cwzYj=O|2drSsbn=ZzNAI{0Ew1P-)5zf9?nsis}<#Jkz
+zIpGMC=f9PkzGU=KOVh}Jg{%O#5&pm^g~aCU;&RT|SV8hN8ftMHb_;=@n-TWBMC{dK
+zPx{1nMc(KK!CvR-Ov7q~y#wz{Y6pv}**U)4tU*Fjv{W+<r{!GU41i0DqI82I3b736
+ztIey$6Kc}l%71B0<tYR*9(hM^GfR%ay+v~(d-k*g2AnPH*j`tUmAfn6ZdKeCrq6)V
+zrWZlUuBTd>jj*Rt)m;hRy#wciR%P}2SH8WkULqFBm5SUIxg%!9hA>$lcV3l&PsVlX
+zL%v<s6G9Bv_vOHf`^f>}hpfV2AI16;`Ew+^rX5h&l3QsUS`0i5gerK&0FW_%TV0RS
+zN!n1hHuF$p?PlRTi)1oCT7yg(TA?X<`r_tcZdACN&*U=a+eA_*)Em#Oc{Q<&=Xbpr
+zZz7XpFWeXyDuqI+0Rf*_StPiaDNMF`pou729}XqC(Z4xPZ45HhosD6##YLroZm7+<
+z-ShKCElC6sizL$26l7H6W@vG%?RG0G7ZVfVNeOgk0CDQo+{^|t?V<|opCDLzI_aRf
+z4wO3i`@c3lJ=qSFsvo=-c6!tXJLTwrEB*TzMmQg;e>a8n)YU!XFtu*f)NpY&9+r4#
+z(2zc2!T5T@NIXtHV(IErlsCJE<5D!#ul%IN=f`2##2!n_%Yd%dP;f~#F1IYawn4qQ
+zCGD(DS~_-$?Q*-kY~_J3gElq>ay3DWc`-I;hqr`j418&$pmVgwGx4A&^;DrA32W;f
+zBmCjtQ5Ljju{tOZ?pR&5R{<STg_Re27_BWfnozxNy?=94IXM_UG;Dqe%j?f$o0$hD
+z9t^T1)P_9xqj6ymStEcD^mr41<Tu<I4OUEcxm_5+OL5q8!DG9-lumP&X<r<jwtn+I
+zO45f0Gf=4=+M)E@!2O&uDz*LC$>d)u7+a{+x44!51Q7DGKciOP7hl}o1^@fDF3HSc
+z`w0uK7$4Odpqd<jp*E%?3`m680z$P1obn#H`;oK6dYzFG5X$}Z9ML`b<;x2^YN*#~
+zuqr%vM%^i=^31cdD8XU_I~}yP#z5dBoKfj6lx^ix)NSRE5kyUta4tK&kXJnSy{wc%
+z>GLJjED6?GNMw`eBdxTHH%i;Qt93~F{36Sckc#w2Go;m3GLtz2I{KtjzND^}f}-dh
+zJa#af-4Ii*n;lODAV8g;-ZM}Ve);R$`g+Txm!CVkb;PAvTAwk&TrxvqXTE(;Oys0O
+zMNlozaseDQx;zw^*T>PzKDWOzs)iGzy3lhYMM){4;*N3DVtu5)f7fuitL4&OvPKv|
+zI8@4hWI%!m+4sPW<1m=)tm~2eZ2?>SZgY{@-D~vPNYI6g#{YII1)+Wnx22Fqj;Gl>
+z0HUo(p>U!pUS7Tg!=7~WEjXW@H`1jlF4aQYQ37_29xg68y;h$>F|tV%Ox~z}jCnH0
+zB~F;bn5L2D`gnVSXsb&DegSL|QMOF3!BqsDRO&%KEcl)qjmic?V9an^7Zve`%sVdY
+zYLhf7{Mk6#=-wjm)L%_S>AcVBtGdv9;AumV<8!QR4AX!q{+&uYPm6H|`Uot;Q27{3
+z9QfL4r~8jwaj@TXUYtDRv1c0>++0$W%X3H;XIy@kDNe~BMZY6Cz6t3hfK)f?65>&?
+zjG~SGc4CwAW5W7;1xA$3c!xOc5bX_V(d1spfpJD_sv4gd6SIpseq8pycC)|kZ2wy<
+a+O5+AK9DPlkP)BPq-?G2(S@h|qW=Rq5ylJv
+
+literal 0
+HcmV?d00001
+
+diff --git a/qucs-transcalc/bitmaps/c_cpw_back.png b/qucs-transcalc/bitmaps/c_cpw_back.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..50e852d5b8df4df002ddc196d603e2992ce07d56
+GIT binary patch
+literal 2570
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/qucs-transcalc/bitmaps/c_stripline.png b/qucs-transcalc/bitmaps/c_stripline.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..150032225ed11ca429899d0ecc116cdf87185b1d
+GIT binary patch
+literal 2190
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/qucs-transcalc/bitmaps/slotline.png b/qucs-transcalc/bitmaps/slotline.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac39b607854f7e1a822ad469c8f4fa529b50ce32
+GIT binary patch
+literal 1837
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/qucs-transcalc/c_coplanar.cpp b/qucs-transcalc/c_coplanar.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d07c6a5b9519e5650cd17d9f7dbb5c316c0608f0
+--- /dev/null
++++ b/qucs-transcalc/c_coplanar.cpp
+@@ -0,0 +1,262 @@
++/*
++ * c_coplanar.cpp - coupled coplanar waveguide class implementation
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++/*
++ * Two strips side by side between two ground planes, all on top of a
++ * substrate with or without metallisation at the bottom. The quasi-static
++ * capacitances are calculated with Galerkin's method in the spectral domain,
++ * where the unknowns are the electric fields in the three slots:
++ *   T. Itoh, "Spectral Domain Immitance Approach for Dispersion
++ *   Characteristics of Generalized Printed Transmission Lines", IEEE
++ *   Transactions on Microwave Theory and Techniques, vol. 28, no. 7,
++ *   pp. 733-736, July 1980.
++ * The metal is assumed to be infinitely thin.
++ */
++
++#include <algorithm>
++#include <cmath>
++
++#include "c_coplanar.h"
++#include "coupledline.h"
++#include "transline.h"
++#include "units.h"
++
++/* number of basis functions per slot */
++static const int ORDER = 4;
++
++/*
++ * bessel() - Bessel functions of first kind, order 0 to 2*ORDER-1
++ */
++static void bessel(double x, double* y) {
++  const int size = 2 * ORDER;
++  if (x > size) { /* forward recurrence is stable here */
++    y[0] = j0(x);
++    y[1] = j1(x);
++    for (int n = 1; n < size - 1; n++) {
++      y[n + 1] = 2.0 * n / x * y[n] - y[n - 1];
++    }
++  } else {
++    for (int n = 0; n < size; n++) {
++      y[n] = jn(n, x);
++    }
++  }
++}
++
++c_coplanar::c_coplanar(bool back) : coupledline(), backMetal(back) {}
++
++c_coplanar::~c_coplanar() {}
++
++/*
++ * getProperties() - get and assign all parameters
++ */
++void c_coplanar::getProperties() {
++  coupledline::getProperties();
++  g = getProperty("G", UNIT_LENGTH, LENGTH_M);
++}
++
++/*
++ * capacitance() - capacitance per length (divided by permittivity of vacuum)
++ * of one strip
++ *
++ * The field in the slots is a sum of Chebyshev polynomials multiplied by the
++ * edge condition. The first one is given by the voltage across the slot, the
++ * others are found by minimizing the energy.
++ */
++double c_coplanar::capacitance(double width, double space, double eps,
++                               bool isOdd) {
++  static const double node[]   = {-0.9061798459386640, -0.5384693101056831, 0.0,
++                                  0.5384693101056831, 0.9061798459386640};
++  static const double weight[] = {0.2369268850561891, 0.4786286704993665,
++                                  0.5688888888888889, 0.4786286704993665,
++                                  0.2369268850561891};
++  /* first function is the prescribed field */
++  const int size       = 2 * ORDER;
++  const double inner   = 0.5 * space; /* half width of middle slot */
++  const double outer   = 0.5 * g;     /* half width of outer slots */
++  const double center  = inner + width + outer;
++  const double maxAlf  = std::max(12.0 * pi / std::min(inner, outer), 20.0 / h);
++  const double maxStep = 0.5 * pi / (center + outer);
++
++  double m[2 * ORDER][2 * ORDER] = {};
++  double step = 0.05 * std::min(1.0 / h, 1.0 / (center + outer));
++  for (double start = 0.0; start < maxAlf;) {
++    for (int i = 0; i < 5; i++) {
++      const double alf = start + 0.5 * step * (node[i] + 1.0);
++      const double th  = tanh(alf * h);
++      const double sub =
++          backMetal ? eps / th : eps * (1.0 + eps * th) / (eps + th);
++      const double q = weight[i] * step / (4.0 * pi) * (1.0 + sub) / alf;
++
++      const double co = 2.0 * cos(alf * center);
++      const double si = 2.0 * sin(alf * center);
++      double v[2 * ORDER], bo[2 * ORDER], bi[2 * ORDER];
++      bessel(alf * outer, bo);
++      bessel(alf * inner, bi);
++      for (int n = 0; n < ORDER; n++) {
++        const double sign = (n / 2) % 2 ? -1.0 : 1.0;
++        const double b    = sign * bo[n];
++        const double c    = n % 2 ? -bi[2 * n + !isOdd] : bi[2 * n + !isOdd];
++        if (isOdd) {
++          v[n] = n % 2 ? -b * si : b * co;
++        } else {
++          v[n] = n % 2 ? b * co : b * si;
++        }
++        if (n > 0 || !isOdd) {
++          v[ORDER + n - isOdd] = c;
++        } else {
++          v[0] -= 2.0 * c;
++        }
++      }
++      if (isOdd) {
++        v[size - 1] = 0.0;
++      }
++      for (int a = 0; a < size; a++) {
++        for (int b = a; b < size; b++) {
++          m[a][b] += q * v[a] * v[b];
++        }
++      }
++    }
++    start += step;
++    step = std::min(1.3 * step, maxStep);
++  }
++
++  /* remaining part with asymptotic expression of the Bessel functions, all
++   * products of different slots or of sine and cosine cancel out */
++  const double tail      = (1.0 + eps) / (2.0 * pi * pi * maxAlf);
++  const double outerTail = 2.0 * tail / outer;
++  const double innerTail = tail / inner;
++  for (int a = 0; a < ORDER; a++) {
++    for (int b = a; b < ORDER; b += 2) {
++      /* signs of basis functions and of Bessel functions compensate */
++      m[a][b] += outerTail;
++    }
++  }
++  const int count = isOdd ? size - 1 : size;
++  for (int a = ORDER; a < count; a++) {
++    for (int b = a; b < count; b++) {
++      m[a][b] += innerTail;
++    }
++  }
++  if (isOdd) {
++    m[0][0] += 4.0 * innerTail;
++    for (int b = ORDER; b < count; b++) {
++      m[0][b] -= 2.0 * innerTail;
++    }
++  }
++
++  /* eliminate all but the first unknown (matrix is positive definite) */
++  for (int k = count - 1; k > 0; k--) {
++    for (int a = 0; a < k; a++) {
++      const double factor = m[a][k] / m[k][k];
++      for (int b = a; b < k; b++) {
++        m[a][b] -= factor * m[b][k];
++      }
++    }
++  }
++  return m[0][0];
++}
++
++/*
++ * calcModes() - impedance and effective dielectric constant of both modes
++ */
++bool c_coplanar::calcModes(double width, double space, Mode& e, Mode& o) {
++  if (!(width > 0.0) || !(space > 0.0) || !(g > 0.0) || !(h > 0.0) ||
++      !(er > 0.0)) {
++    return false;
++  }
++  for (Mode* mode : {&e, &o}) {
++    const bool isOdd = mode == &o;
++    const double c0  = capacitance(width, space, 1.0, isOdd);
++    const double c   = capacitance(width, space, er, isOdd);
++    if (!(c0 > 0.0) || !(c > 0.0)) {
++      return false;
++    }
++    mode->er_eff = c / c0;
++    mode->z0     = ZF0 / sqrt(c * c0);
++  }
++  return true;
++}
++
++/*
++ * edgeResistance() - resistance per length of one strip including its share
++ * of the ground planes, divided by the surface resistance
++ *
++ * The field of the line without substrate and without bottom metal is known
++ * exactly. It has a singularity at each edge. So the integral is taken up to
++ * the distance according to:
++ *   L. Lewin, "A Method of Avoiding the Edge Current Divergence in
++ *   Perturbation Loss Calculations", IEEE Transactions on Microwave Theory
++ *   and Techniques, vol. 32, no. 7, pp. 717-719, July 1984.
++ */
++double c_coplanar::edgeResistance(bool isOdd) {
++  const double edge = std::max(t, 2.0 * skindepth) / (4.0 * pi * exp(pi));
++  /* positions of the edges */
++  const double x[] = {0.5 * s, 0.5 * s + w, 0.5 * s + w + g};
++  if (w <= 2.0 * edge) {
++    return 0.0;
++  }
++
++  /* total current on both sides of the strip */
++  const int points = 200;
++  double current   = 0.0;
++  for (int i = 0; i < points; i++) {
++    const double u =
++        0.5 * (x[0] + x[1]) - 0.5 * w * cos(pi * (i + 0.5) / points);
++    current += (isOdd ? 1.0 : u) /
++               sqrt((u + x[0]) * (u + x[1]) * (x[2] * x[2] - u * u));
++  }
++  current *= 2.0 * pi / points;
++
++  /* integral of squared current density, partial fractions */
++  double sum = 0.0;
++  for (int i = 0; i < 3; i++) {
++    double r = isOdd ? 1.0 : x[i] * x[i];
++    for (int k = 0; k < 3; k++) {
++      if (k != i) {
++        r /= x[i] * x[i] - x[k] * x[k];
++      }
++    }
++    auto integral = [&](double u) {
++      return log(fabs((u - x[i]) / (u + x[i]))) / (2.0 * x[i]);
++    };
++    sum += r * (integral(x[1] - edge) - integral(x[0] + edge));
++    sum -= r * integral(x[2] + edge);
++  }
++  return 2.0 * fabs(sum) / (current * current);
++}
++
++/*
++ * calcLosses() - losses of both modes
++ */
++void c_coplanar::calcLosses() {
++  const double rs = 1.0 / (sigma * skindepth);
++  const double de = 1e-3 * er;
++  for (Mode* mode : {&even, &odd}) {
++    const bool isOdd   = mode == &odd;
++    mode->alpha_c      = 0.5 * rs * edgeResistance(isOdd) / mode->z0;
++    const double c0    = capacitance(w, s, 1.0, isOdd);
++    const double slope = (capacitance(w, s, er + de, isOdd) -
++                          capacitance(w, s, er - de, isOdd)) /
++                         (2.0 * de * c0);
++    mode->alpha_d = pi * f / C0 * tand * er * slope / sqrt(mode->er_eff);
++  }
++}
+diff --git a/qucs-transcalc/c_coplanar.h b/qucs-transcalc/c_coplanar.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c711a9b3489a9b140a7cc313146b4919a9a747c
+--- /dev/null
++++ b/qucs-transcalc/c_coplanar.h
+@@ -0,0 +1,44 @@
++/*
++ * c_coplanar.h - coupled coplanar waveguide class definition
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++#ifndef __C_COPLANAR_H
++#define __C_COPLANAR_H
++
++#include "coupledline.h"
++
++class c_coplanar : public coupledline {
++public:
++  c_coplanar(bool);
++  ~c_coplanar();
++
++private:
++  bool backMetal; /* metallisation on the bottom of the substrate */
++  double g;       /* gap between strips and ground planes */
++
++  void getProperties();
++  bool calcModes(double, double, Mode&, Mode&);
++  void calcLosses();
++  double capacitance(double, double, double, bool);
++  double edgeResistance(bool);
++};
++
++#endif /* __C_COPLANAR_H */
+diff --git a/qucs-transcalc/c_stripline.cpp b/qucs-transcalc/c_stripline.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd5e2ee679c502f5a1f1e94de6c25545aec398fa
+--- /dev/null
++++ b/qucs-transcalc/c_stripline.cpp
+@@ -0,0 +1,155 @@
++/*
++ * c_stripline.cpp - coupled stripline class implementation
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++/*
++ * Two strips side by side in the middle between two ground planes, see:
++ *   S. B. Cohn, "Shielded Coupled-Strip Transmission Line",
++ *   IRE Transactions on Microwave Theory and Techniques, vol. 3, no. 5,
++ *   pp. 29-38, Oct. 1955.
++ */
++
++#include <algorithm>
++#include <cmath>
++
++#include "c_stripline.h"
++#include "coupledline.h"
++#include "transline.h"
++#include "units.h"
++
++c_stripline::c_stripline() : coupledline() {}
++
++c_stripline::~c_stripline() {}
++
++/*
++ * fringing() - fringing capacitance (divided by permittivity) of one edge of
++ * a strip to both ground planes, x is thickness divided by plane distance
++ */
++static double fringing(double x) {
++  if (x < 1e-12) {
++    return 2.0 * log(2.0) / pi;
++  }
++  const double y = 1.0 / (1.0 - x);
++  return (2.0 * y * log(y + 1.0) - (y - 1.0) * log(y * y - 1.0)) / pi;
++}
++
++/*
++ * thinStrip() - capacitance (divided by permittivity) of an infinitely thin
++ * strip, m is the elliptic modulus and mc its complement
++ */
++static double thinStrip(double m, double mc) {
++  auto mean = [](double a, double b) { /* arithmetic-geometric mean */
++                                       for (int i = 0;
++                                            i < 30 && fabs(a - b) > 1e-15 * a;
++                                            i++) {
++                                         const double c = 0.5 * (a + b);
++                                         b              = sqrt(a * b);
++                                         a              = c;
++                                       }
++                                       return a;
++  };
++  return 4.0 * mean(1.0, m) / mean(1.0, mc);
++}
++
++/*
++ * singleStrip() - impedance of a single strip without dielectric, see:
++ *   H. A. Wheeler, "Transmission-Line Properties of a Strip Line Between
++ *   Parallel Planes", IEEE Transactions on Microwave Theory and Techniques,
++ *   vol. 26, no. 11, pp. 866-876, Nov. 1978.
++ */
++static double singleStrip(double width, double thick, double height) {
++  const double x = thick / height;
++  double u       = width / (height - thick);
++  if (x > 0.0) {
++    const double n = 2.0 / (1.0 + 2.0 / 3.0 * x / (1.0 - x));
++    u += x / (pi * (1.0 - x)) *
++         (1.0 - 0.5 * log(pow(x / (2.0 - x), 2.0) +
++                          pow(0.0796 * x / (width / height + 1.1 * x), n)));
++  }
++  const double a = 8.0 / (pi * u);
++  return 30.0 * log(1.0 + 0.5 * a * (a + sqrt(a * a + 6.27)));
++}
++
++/*
++ * impedances() - even and odd mode impedance without dielectric
++ *
++ * The capacitances of thin strips are exact. A finite thickness is regarded
++ * by correcting the fringing fields.
++ */
++void c_stripline::impedances(double width, double space, double thick,
++                             double height, double& z0e, double& z0o) {
++  /* hyperbolic functions, avoid numerical cancellation for wide strips */
++  const double u  = tanh(0.5 * pi * width / height);
++  const double v  = tanh(0.5 * pi * (width + space) / height);
++  const double su = 1.0 / cosh(0.5 * pi * width / height);
++  const double sv = 1.0 / cosh(0.5 * pi * (width + space) / height);
++
++  /* capacitances of thin strips: single, even mode, odd mode */
++  const double c1 = thinStrip(u, su);
++  const double ce = thinStrip(u * v, sqrt(su * su + sv * sv * u * u));
++  const double co = thinStrip(u / v, sqrt((su - sv) * (su + sv)) / v);
++
++  /* single strip with finite thickness */
++  const double ct =
++      c1 * singleStrip(width, 0.0, height) / singleStrip(width, thick, height);
++  const double f0 = fringing(0.0);
++  const double ft = fringing(thick / height);
++
++  const double cet = ct - ft / f0 * (c1 - ce);
++  double cot       = ct + ft / f0 * (co - c1);
++  if (space < 5.0 * thick) {
++    /* regard plate capacitance between the strips */
++    cot = ct + (co - c1) - 2.0 * (ft - f0) + 2.0 * thick / space;
++  }
++  z0e = ZF0 / cet;
++  z0o = ZF0 / cot;
++}
++
++/*
++ * calcModes() - impedance and effective dielectric constant of both modes
++ */
++bool c_stripline::calcModes(double width, double space, Mode& e, Mode& o) {
++  if (!(width > 0.0) || !(space > 0.0) || !(h > t) || !(er > 0.0)) {
++    return false;
++  }
++  impedances(width, space, t, h, e.z0, o.z0);
++  e.z0 /= sqrt(er);
++  o.z0 /= sqrt(er);
++  e.er_eff = o.er_eff = er;
++  return e.z0 > 0.0 && o.z0 > 0.0;
++}
++
++/*
++ * calcLosses() - conductor losses with Wheeler's incremental inductance rule
++ */
++void c_stripline::calcLosses() {
++  const double d  = 1e-3 * std::min(std::min(w, s), std::max(t, 1e-3 * h));
++  const double rs = 1.0 / (sigma * skindepth);
++  double e1, o1, e2, o2;
++
++  /* all metal surfaces move back by distance d */
++  impedances(w, s, t, h, e1, o1);
++  impedances(w - 2.0 * d, s + 2.0 * d, std::max(0.0, t - 2.0 * d), h + 2.0 * d,
++             e2, o2);
++  even.alpha_c = 0.5 * rs * (e2 - e1) / d / (ZF0 * even.z0);
++  odd.alpha_c  = 0.5 * rs * (o2 - o1) / d / (ZF0 * odd.z0);
++  even.alpha_d = odd.alpha_d = pi * f / C0 * sqrt(er) * tand;
++}
+diff --git a/qucs-transcalc/c_stripline.h b/qucs-transcalc/c_stripline.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8488db1d73904f0de84be4a3a0c71694274dc0a
+--- /dev/null
++++ b/qucs-transcalc/c_stripline.h
+@@ -0,0 +1,39 @@
++/*
++ * c_stripline.h - coupled stripline class definition
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++#ifndef __C_STRIPLINE_H
++#define __C_STRIPLINE_H
++
++#include "coupledline.h"
++
++class c_stripline : public coupledline {
++public:
++  c_stripline();
++  ~c_stripline();
++
++private:
++  bool calcModes(double, double, Mode&, Mode&);
++  void calcLosses();
++  void impedances(double, double, double, double, double&, double&);
++};
++
++#endif /* __C_STRIPLINE_H */
+diff --git a/qucs-transcalc/coupledline.cpp b/qucs-transcalc/coupledline.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c8f67cbaffc3a0a20663cfbffa1e01ec20a25c4
+--- /dev/null
++++ b/qucs-transcalc/coupledline.cpp
+@@ -0,0 +1,195 @@
++/*
++ * coupledline.cpp - base class for two coupled quasi-TEM lines
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++#include <algorithm>
++#include <cmath>
++#include <limits>
++
++#include "coupledline.h"
++#include "transline.h"
++#include "units.h"
++
++static const double NEPER_TO_DB = 20.0 / log(10.0);
++
++coupledline::coupledline() : transline(), even(), odd() {}
++
++coupledline::~coupledline() {}
++
++/*
++ * getProperties() - get and assign all parameters
++ */
++void coupledline::getProperties() {
++  er    = getProperty("Er");
++  mur   = getProperty("Mur");
++  h     = getProperty("H", UNIT_LENGTH, LENGTH_M);
++  t     = getProperty("T", UNIT_LENGTH, LENGTH_M);
++  sigma = getProperty("Cond");
++  tand  = getProperty("Tand");
++  f     = getProperty("Freq", UNIT_FREQ, FREQ_HZ);
++  w     = getProperty("W", UNIT_LENGTH, LENGTH_M);
++  s     = getProperty("S", UNIT_LENGTH, LENGTH_M);
++  l     = getProperty("L", UNIT_LENGTH, LENGTH_M);
++  ang_l = getProperty("Ang_l", UNIT_ANG, ANG_RAD);
++
++  skindepth = skin_depth();
++}
++
++/*
++ * analyze() - analysis function
++ */
++void coupledline::analyze() {
++  getProperties();
++
++  even = odd = {0.0, 0.0, 0.0, 0.0};
++  if (calcModes(w, s, even, odd)) {
++    calcLosses();
++  } else {
++    even = odd = {0.0, 0.0, 0.0, 0.0};
++  }
++  /* geometric mean of the electrical angles like for coupled microstrips */
++  ang_l = 2.0 * pi * f / C0 * l * pow(even.er_eff * odd.er_eff, 0.25);
++
++  setProperty("Z0e", even.z0, UNIT_RES, RES_OHM);
++  setProperty("Z0o", odd.z0, UNIT_RES, RES_OHM);
++  setProperty("Ang_l", ang_l, UNIT_ANG, ANG_RAD);
++
++  show_results();
++}
++
++/*
++ * synthesize() - find width and spacing with damped Newton iterations
++ *
++ * The logarithms of all quantities are used, so no size can become negative.
++ */
++int coupledline::synthesize() {
++  getProperties();
++  const double z0e = getProperty("Z0e", UNIT_RES, RES_OHM);
++  const double z0o = getProperty("Z0o", UNIT_RES, RES_OHM);
++  if (!(z0o > 0.0) || !(z0e > z0o) || !(h > 0.0) || !(f > 0.0)) {
++    return -1;
++  }
++
++  Mode e, o;
++  auto deviation = [&](double x, double y, double& de, double& dodd) {
++    if (!calcModes(h * exp(x), h * exp(y), e, o)) {
++      return std::numeric_limits<double>::infinity();
++    }
++    de   = log(e.z0 / z0e);
++    dodd = log(o.z0 / z0o);
++    return hypot(de, dodd);
++  };
++
++  /* coarse search for a starting point */
++  double x = 0.0, y = 0.0, de = 0.0, dodd = 0.0;
++  double error = std::numeric_limits<double>::infinity();
++  for (double u = -5.0; u <= 2.1; u += 1.0) {
++    for (double v = -5.0; v <= 1.1; v += 1.0) {
++      double a, b;
++      const double test = deviation(u, v, a, b);
++      if (test < error) {
++        x = u, y = v, de = a, dodd = b, error = test;
++      }
++    }
++  }
++
++  for (int i = 0; i < 100 && error > 1e-7; i++) {
++    const double step = 1e-4;
++    double ex, ox, ey, oy;
++    if (!std::isfinite(deviation(x + step, y, ex, ox)) ||
++        !std::isfinite(deviation(x, y + step, ey, oy))) {
++      return -1;
++    }
++    ex               = (ex - de) / step;
++    ox               = (ox - dodd) / step;
++    ey               = (ey - de) / step;
++    oy               = (oy - dodd) / step;
++    const double det = ex * oy - ey * ox;
++    double dx        = -(de * oy - dodd * ey) / det;
++    double dy        = -(ex * dodd - ox * de) / det;
++    const double big = std::max(fabs(dx), fabs(dy));
++    if (!std::isfinite(big)) {
++      return -1;
++    }
++    if (big > 1.0) {
++      dx /= big;
++      dy /= big;
++    }
++
++    double a, b, test;
++    int halvings = 0;
++    while (!((test = deviation(x + dx, y + dy, a, b)) < error)) {
++      if (++halvings > 30) {
++        return -1;
++      }
++      dx *= 0.5;
++      dy *= 0.5;
++    }
++    x += dx, y += dy, de = a, dodd = b, error = test;
++  }
++  if (!(error < 1e-4)) {
++    return -1;
++  }
++
++  w = h * exp(x);
++  s = h * exp(y);
++  if (!calcModes(w, s, even, odd)) {
++    return -1;
++  }
++  calcLosses();
++  l = ang_l * C0 / (2.0 * pi * f * pow(even.er_eff * odd.er_eff, 0.25));
++
++  setProperty("W", w, UNIT_LENGTH, LENGTH_M);
++  setProperty("S", s, UNIT_LENGTH, LENGTH_M);
++  setProperty("L", l, UNIT_LENGTH, LENGTH_M);
++
++  show_results();
++  return 0;
++}
++
++/*
++ * effectiveEr() - effective dielectric constant of last calculation
++ */
++double coupledline::effectiveEr(bool isOdd) {
++  return isOdd ? odd.er_eff : even.er_eff;
++}
++
++/*
++ * attenuation() - attenuation of last calculation in dB/m
++ */
++double coupledline::attenuation(bool isOdd) {
++  const Mode& mode = isOdd ? odd : even;
++  return NEPER_TO_DB * (mode.alpha_c + mode.alpha_d);
++}
++
++/*
++ * show_results() - show results
++ */
++void coupledline::show_results() {
++  setResult(0, even.er_eff, "");
++  setResult(1, odd.er_eff, "");
++  setResult(2, NEPER_TO_DB * even.alpha_c * l, "dB");
++  setResult(3, NEPER_TO_DB * odd.alpha_c * l, "dB");
++  setResult(4, NEPER_TO_DB * even.alpha_d * l, "dB");
++  setResult(5, NEPER_TO_DB * odd.alpha_d * l, "dB");
++  setResult(6, convertProperty("T", skindepth, UNIT_LENGTH, LENGTH_M),
++            getUnit("T"));
++}
+diff --git a/qucs-transcalc/coupledline.h b/qucs-transcalc/coupledline.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..699ec99108f0326b60943536889e231b7ed0fa28
+--- /dev/null
++++ b/qucs-transcalc/coupledline.h
+@@ -0,0 +1,68 @@
++/*
++ * coupledline.h - base class for two coupled quasi-TEM lines
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++#ifndef __COUPLEDLINE_H
++#define __COUPLEDLINE_H
++
++#include "transline.h"
++
++class coupledline : public transline {
++public:
++  coupledline();
++  virtual ~coupledline();
++
++  void analyze();
++  int synthesize();
++  double effectiveEr(bool);
++  double attenuation(bool);
++
++protected:
++  /* properties of the even or odd mode */
++  struct Mode {
++    double z0;      /* characteristic impedance */
++    double er_eff;  /* effective dielectric constant */
++    double alpha_c; /* conductor losses in Np/m */
++    double alpha_d; /* dielectric losses in Np/m */
++  };
++
++  double er;   /* dielectric constant of the substrate */
++  double tand; /* dielectric loss tangent */
++  double h;    /* height of substrate */
++  double t;    /* thickness of metal */
++  double w;    /* width of the strips */
++  double s;    /* spacing between the strips */
++  double l;    /* length of the lines */
++  Mode even;
++  Mode odd;
++
++  virtual void getProperties();
++  /* impedance and effective dielectric constant only */
++  virtual bool calcModes(double, double, Mode&, Mode&) = 0;
++  virtual void calcLosses()                            = 0;
++
++private:
++  double ang_l; /* electrical length in angle */
++
++  void show_results();
++};
++
++#endif /* __COUPLEDLINE_H */
+diff --git a/qucs-transcalc/qucstrans.cpp b/qucs-transcalc/qucstrans.cpp
+index 549b95d1d949fff7f961a534dbeacef211307beb..a2bd35c7e5d6aee1f69f738c8989c279af5af006 100644
+--- a/qucs-transcalc/qucstrans.cpp
++++ b/qucs-transcalc/qucstrans.cpp
+@@ -62,6 +62,10 @@
+ #include "coplanar.h"
+ #include "coax.h"
+ #include "twistedpair.h"
++#include "slotline.h"
++#include "coupledline.h"
++#include "c_stripline.h"
++#include "c_coplanar.h"
+ #include "rectwaveguide.h"
+ #include "c_microstrip.h"
+ #include "stripline.h"
+@@ -292,6 +296,118 @@ struct TransType TransLineTypes[] = {
+     } } },
+     4, TRANS_RESULTS, { 0, 1, -1, -1 }
+   },
++  { ModeSlotline, "Slotline", "slotline.png", NULL,
++    { { {
++      { "Er", 9.8, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Mur", 1, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "H", 40, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "T", 0.7, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "Cond", 5.8e7, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Tand", 2e-3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Freq", 10, NULL, TRANS_FREQS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "S", 10, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "L", 200, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Z0", 80, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Ang_l", 90, NULL, TRANS_ANGLES, 0, TRANS_QOBJS },
++      TRANS_END
++    } } },
++    4, TRANS_RESULTS, TRANS_RADIOS
++  },
++  { ModeCoupledStripline, "CoupledStripline", "c_stripline.png", NULL,
++    { { {
++      { "Er", 4.3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Mur", 1, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "H", 40, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "T", 0.7, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "Cond", 5.8e7, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Tand", 2e-3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Freq", 1, NULL, TRANS_FREQS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "W", 12, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "S", 10, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "L", 1000, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Z0e", 60, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Z0o", 40, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Ang_l", 90, NULL, TRANS_ANGLES, 0, TRANS_QOBJS },
++      TRANS_END
++    } } },
++    7, TRANS_RESULTS, TRANS_RADIOS
++  },
++  { ModeCoupledCoplanar, "CoupledCoplanar", "c_cpw.png", NULL,
++    { { {
++      { "Er", 4.3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Mur", 1, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "H", 40, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "T", 0.7, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "Cond", 5.8e7, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Tand", 2e-3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Freq", 1, NULL, TRANS_FREQS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "W", 20, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "G", 10, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "S", 10, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "L", 1000, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Z0e", 60, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Z0o", 40, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Ang_l", 90, NULL, TRANS_ANGLES, 0, TRANS_QOBJS },
++      TRANS_END
++    } } },
++    7, TRANS_RESULTS, TRANS_RADIOS
++  },
++  { ModeGroundedCoupledCoplanar, "GroundedCoupledCoplanar", "c_cpw_back.png", NULL,
++    { { {
++      { "Er", 4.3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Mur", 1, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "H", 40, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "T", 0.7, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "Cond", 5.8e7, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      { "Tand", 2e-3, NULL, TRANS_NONES, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Freq", 1, NULL, TRANS_FREQS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "W", 20, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "G", 10, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "S", 10, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      { "L", 1000, NULL, TRANS_LENGTHS, 0, TRANS_QOBJS },
++      TRANS_END
++    } },
++    { {
++      { "Z0e", 60, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Z0o", 40, NULL, TRANS_OHMS, 0, TRANS_QOBJS },
++      { "Ang_l", 90, NULL, TRANS_ANGLES, 0, TRANS_QOBJS },
++      TRANS_END
++    } } },
++    7, TRANS_RESULTS, TRANS_RADIOS
++  },
+   { ModeNone, NULL, NULL, NULL, { { { TRANS_END } } }, 0,
+     TRANS_RESULTS, TRANS_RADIOS }
+ };
+@@ -389,6 +505,10 @@ QucsTranscalc::QucsTranscalc() {
+   tranType->insertItem (5, tr("Coupled Microstrip"));
+   tranType->insertItem (6, tr("Stripline"));
+   tranType->insertItem (7, tr("Twisted Pair"));
++  tranType->insertItem (8, tr("Slotline"));
++  tranType->insertItem (9, tr("Coupled Stripline"));
++  tranType->insertItem (10, tr("Coupled Coplanar"));
++  tranType->insertItem (11, tr("Grounded Coupled Coplanar"));
+   connect(tranType, SIGNAL(activated(int)), SLOT(slotSelectType(int)));
+   // setup transmission line picture
+   pix = new QLabel (lineGroup);
+@@ -491,6 +611,14 @@ QucsTranscalc::QucsTranscalc() {
+   TransLineTypes[6].line->setApplication (this);
+   TransLineTypes[7].line = new twistedpair ();
+   TransLineTypes[7].line->setApplication (this);
++  TransLineTypes[8].line = new slotline ();
++  TransLineTypes[8].line->setApplication (this);
++  TransLineTypes[9].line = new c_stripline ();
++  TransLineTypes[9].line->setApplication (this);
++  TransLineTypes[10].line = new c_coplanar (false);
++  TransLineTypes[10].line->setApplication (this);
++  TransLineTypes[11].line = new c_coplanar (true);
++  TransLineTypes[11].line->setApplication (this);
+ 
+ }
+ 
+@@ -558,6 +686,23 @@ void QucsTranscalc::setupTranslations () {
+   TransLineTypes[i].result[2].name = new QString(tr("Dielectric Losses"));
+   TransLineTypes[i].result[3].name = new QString(tr("Pitch Angle"));
+ 
++  i++;//Slotline
++  TransLineTypes[i].result[0].name = new QString(tr("ErEff"));
++  TransLineTypes[i].result[1].name = new QString(tr("Conductor Losses"));
++  TransLineTypes[i].result[2].name = new QString(tr("Dielectric Losses"));
++  TransLineTypes[i].result[3].name = new QString(tr("Skin Depth"));
++
++  // coupled stripline, coupled coplanar with and without back metal
++  for (i++; i <= ModeGroundedCoupledCoplanar; i++) {
++    TransLineTypes[i].result[0].name = new QString(tr("ErEff Even"));
++    TransLineTypes[i].result[1].name = new QString(tr("ErEff Odd"));
++    TransLineTypes[i].result[2].name = new QString(tr("Conductor Losses Even"));
++    TransLineTypes[i].result[3].name = new QString(tr("Conductor Losses Odd"));
++    TransLineTypes[i].result[4].name = new QString(tr("Dielectric Losses Even"));
++    TransLineTypes[i].result[5].name = new QString(tr("Dielectric Losses Odd"));
++    TransLineTypes[i].result[6].name = new QString(tr("Skin Depth"));
++  }
++
+   // extra tool tips
+   struct TransType * t = TransLineTypes;
+   //Microstrip
+@@ -668,6 +813,38 @@ void QucsTranscalc::setupTranslations () {
+   t->array[2].item[3].tip = new QString(tr("Cable Length"));
+   t->array[3].item[0].tip = new QString(tr("Characteristic Impedance"));
+   t->array[3].item[1].tip = new QString(tr("Electrical Length"));
++
++  // slotline and coupled lines
++  for (t++; t->type != ModeNone; t++) {
++    int n = 0;
++    const bool isSlot = t->type == ModeSlotline;
++    t->array[0].item[0].tip = new QString(tr("Relative Permittivity of Substrate"));
++    t->array[0].item[1].tip = new QString(tr("Relative Permeability of Conductor"));
++    t->array[0].item[2].tip = new QString(t->type == ModeCoupledStripline ?
++      tr("Distance between Ground Planes") : tr("Height of Substrate"));
++    t->array[0].item[3].tip = new QString(tr("Thickness of Metal"));
++    t->array[0].item[4].tip = new QString(tr("Conductivity of Metal"));
++    t->array[0].item[5].tip = new QString(tr("Dielectric Loss Tangent"));
++    t->array[1].item[0].tip = new QString(tr("Frequency"));
++    if (!isSlot) {
++      t->array[2].item[n++].tip = new QString(tr("Line Width"));
++    }
++    if (t->type == ModeCoupledCoplanar ||
++        t->type == ModeGroundedCoupledCoplanar) {
++      t->array[2].item[n++].tip = new QString(tr("Gap to Ground"));
++    }
++    t->array[2].item[n++].tip = new QString(isSlot ? tr("Slot Width") :
++                                            tr("Gap Width"));
++    t->array[2].item[n++].tip = new QString(tr("Line Length"));
++    if (isSlot) {
++      t->array[3].item[0].tip = new QString(tr("Characteristic Impedance"));
++      t->array[3].item[1].tip = new QString(tr("Electrical Length"));
++    } else {
++      t->array[3].item[0].tip = new QString(tr("Even-Mode Impedance"));
++      t->array[3].item[1].tip = new QString(tr("Odd-Mode Impedance"));
++      t->array[3].item[2].tip = new QString(tr("Electrical Length"));
++    }
++  }
+ }
+ 
+ /* Creates a property item 'val' in a parameter category specified by
+@@ -1664,6 +1841,81 @@ void QucsTranscalc::slotCopyToClipBoard()
+     created++;
+   }
+ 
++  // create schematic with ideal line for slotline
++  else if (mode == ModeSlotline) {
++    transline * l = TransLineTypes[ModeSlotline].line;
++    double freq = l->getProperty("Freq", UNIT_FREQ, FREQ_GHZ);
++    double len  = 0.0;
++    if (freq > 0) {
++      // free-space length having the same electrical angle
++      len = l->getProperty("Ang_l", UNIT_ANG, ANG_RAD) * C0 /
++            (2.0 * pi * freq * 1e9);
++    }
++    s += "<Components>\n";
++    s += "  <Pac P1 1 90 150 -74 -26 1 1 \"1\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <Pac P2 1 270 150 18 -26 0 1 \"2\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <GND * 1 90 180 0 0 0 0>\n";
++    s += "  <GND * 1 270 180 0 0 0 0>\n";
++    s += "  <.SP SPTC1 1 90 240 0 51 0 0 ";
++    if (freq > 0) {
++      s += QStringLiteral("\"log\" 1 \"%1 GHz\" 1 \"%2 GHz\" 1 ").
++        arg(freq / 10).arg(freq * 10);
++    } else {
++      s += "\"lin\" 1 \"0 GHz\" 1 \"10 GHz\" 1 ";
++    }
++    s += "\"51\" 1 \"no\" 0 \"1\" 0 \"2\" 0>\n";
++    s += QStringLiteral("  <TLIN LineTC1 1 180 100 -26 20 0 0 \"%1 Ohm\" 1 \"%2 mm\" 1 \"0 dB\" 0 \"26.85\" 0>\n").
++      arg(l->getProperty("Z0", UNIT_RES, RES_OHM)).arg(1e3 * len);
++    s += "</Components>\n";
++    s += "<Wires>\n";
++    s += "  <90 100 150 100 \"\" 0 0 0 \"\">\n";
++    s += "  <90 100 90 120 \"\" 0 0 0 \"\">\n";
++    s += "  <210 100 270 100 \"\" 0 0 0 \"\">\n";
++    s += "  <270 100 270 120 \"\" 0 0 0 \"\">\n";
++    s += "</Wires>\n";
++    created++;
++  }
++
++  // create schematic with ideal lines for coupled stripline and coplanar
++  else if (mode == ModeCoupledStripline || mode == ModeCoupledCoplanar ||
++           mode == ModeGroundedCoupledCoplanar) {
++    coupledline * l = static_cast<coupledline *>(TransLineTypes[mode].line);
++    s += "<Components>\n";
++    s += "  <Pac P1 1 100 130 -74 -26 1 1 \"1\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <Pac P2 1 320 130 18 -26 0 1 \"2\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <Pac P3 1 280 220 18 -26 0 1 \"3\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <Pac P4 1 140 200 -74 -26 1 1 \"4\" 1 \"50 Ohm\" 1 \"0 dBm\" 0 \"1 GHz\" 0 \"26.85\" 0>\n";
++    s += "  <GND * 1 100 160 0 0 0 0>\n";
++    s += "  <GND * 1 140 230 0 0 0 0>\n";
++    s += "  <GND * 1 320 160 0 0 0 0>\n";
++    s += "  <GND * 1 280 250 0 0 0 0>\n";
++    s += "  <.SP SPTC1 1 100 290 0 51 0 0 ";
++    double freq = l->getProperty("Freq", UNIT_FREQ, FREQ_GHZ);
++    if (freq > 0) {
++      s += QStringLiteral("\"log\" 1 \"%1 GHz\" 1 \"%2 GHz\" 1 ").
++        arg(freq / 10).arg(freq * 10);
++    } else {
++      s += "\"lin\" 1 \"0 GHz\" 1 \"10 GHz\" 1 ";
++    }
++    s += "\"51\" 1 \"no\" 0 \"1\" 0 \"2\" 0>\n";
++    s += QStringLiteral("  <CTLIN LineTC1 1 190 110 -26 37 0 0 \"%1 Ohm\" 1 \"%2 Ohm\" 1 \"%3 mm\" 1 \"%4\" 0 \"%5\" 0 \"%6 dB\" 0 \"%7 dB\" 0 \"26.85\" 0>\n").
++      arg(l->getProperty("Z0e", UNIT_RES, RES_OHM)).
++      arg(l->getProperty("Z0o", UNIT_RES, RES_OHM)).
++      arg(l->getProperty("L", UNIT_LENGTH, LENGTH_MM)).
++      arg(l->effectiveEr(false)).arg(l->effectiveEr(true)).
++      arg(l->attenuation(false)).arg(l->attenuation(true));
++    s += "</Components>\n";
++    s += "<Wires>\n";
++    s += "  <100 100 160 100 \"\" 0 0 0 \"\">\n";
++    s += "  <140 120 140 170 \"\" 0 0 0 \"\">\n";
++    s += "  <140 120 160 120 \"\" 0 0 0 \"\">\n";
++    s += "  <220 100 320 100 \"\" 0 0 0 \"\">\n";
++    s += "  <280 120 280 190 \"\" 0 0 0 \"\">\n";
++    s += "  <220 120 280 120 \"\" 0 0 0 \"\">\n";
++    s += "</Wires>\n";
++    created++;
++  }
++
+   // put resulting transmission line schematic into clipboard
+   QClipboard *cb = QApplication::clipboard();
+   cb->setText(s);
+diff --git a/qucs-transcalc/qucstrans.h b/qucs-transcalc/qucstrans.h
+index 92daf94dbdf200955d438375120fcece6356842e..b6cf2d3ab7c37e6fc392b8881e9414b19ae97377 100644
+--- a/qucs-transcalc/qucstrans.h
++++ b/qucs-transcalc/qucstrans.h
+@@ -48,7 +48,7 @@ class transline;
+ 
+ // Current limit defintions.
+ #define MAX_TRANS_BOXES   4
+-#define MAX_TRANS_TYPES   8 //Number of transmission lines
++#define MAX_TRANS_TYPES   12 //Number of transmission lines
+ #define MAX_TRANS_RESULTS 7
+ 
+ // Types of transmission line properties.
+@@ -116,6 +116,10 @@ enum TransMode {
+   ModeCoupledMicrostrip = 5,
+   ModeStripline = 6,
+   ModeTwistedPair = 7,
++  ModeSlotline = 8,
++  ModeCoupledStripline = 9,
++  ModeCoupledCoplanar = 10,
++  ModeGroundedCoupledCoplanar = 11,
+   ModeNone
+ };
+ 
+diff --git a/qucs-transcalc/qucstrans_.qrc b/qucs-transcalc/qucstrans_.qrc
+index 3ec6fcee2a75707060974a7580b905f433db7253..0155b87ec3de0ef03374e5e71a2129ef9cafc92a 100644
+--- a/qucs-transcalc/qucstrans_.qrc
++++ b/qucs-transcalc/qucstrans_.qrc
+@@ -8,6 +8,10 @@
+         <file>bitmaps/stripline.png</file>
+         <file>bitmaps/rectwaveguide.png</file>
+         <file>bitmaps/twistedpair.png</file>
++        <file>bitmaps/slotline.png</file>
++        <file>bitmaps/c_stripline.png</file>
++        <file>bitmaps/c_cpw.png</file>
++        <file>bitmaps/c_cpw_back.png</file>
+         <file>bitmaps/big.qucs.xpm</file>
+     </qresource>
+ </RCC>
+diff --git a/qucs-transcalc/slotline.cpp b/qucs-transcalc/slotline.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d5a096a529686b38a3cd3e0eb754ba8de6e47de
+--- /dev/null
++++ b/qucs-transcalc/slotline.cpp
+@@ -0,0 +1,328 @@
++/*
++ * slotline.cpp - slotline class implementation
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++/*
++ * A slotline doesn't carry a TEM wave. Therefore, the propagation constant is
++ * calculated with Galerkin's method in the spectral domain:
++ *   T. Itoh, R. Mittra, "Dispersion Characteristics of Slot Lines",
++ *   Electronics Letters, vol. 7, no. 13, pp. 364-365, July 1971.
++ * The metal is assumed to be infinitely thin.
++ */
++
++#include <algorithm>
++#include <cmath>
++
++#include "slotline.h"
++#include "transline.h"
++#include "units.h"
++
++static const double NEPER_TO_DB = 20.0 / log(10.0);
++static const double E0          = 1.0 / (MU0 * C0 * C0);
++
++slotline::slotline() : transline() {}
++
++slotline::~slotline() {}
++
++/*
++ * getProperties() - get and assign all parameters
++ */
++void slotline::getProperties() {
++  er    = getProperty("Er");
++  mur   = getProperty("Mur");
++  h     = getProperty("H", UNIT_LENGTH, LENGTH_M);
++  t     = getProperty("T", UNIT_LENGTH, LENGTH_M);
++  sigma = getProperty("Cond");
++  tand  = getProperty("Tand");
++  f     = getProperty("Freq", UNIT_FREQ, FREQ_HZ);
++  s     = getProperty("S", UNIT_LENGTH, LENGTH_M);
++  l     = getProperty("L", UNIT_LENGTH, LENGTH_M);
++  Z0    = getProperty("Z0", UNIT_RES, RES_OHM);
++  ang_l = getProperty("Ang_l", UNIT_ANG, ANG_RAD);
++
++  skindepth = skin_depth();
++}
++
++/*
++ * tanhc() - tanh(x)/x for x = sqrt(x2), also for negative x2
++ */
++static double tanhc(double x2) {
++  if (fabs(x2) < 1e-8) {
++    return 1.0 - x2 / 3.0;
++  }
++  const double x = sqrt(fabs(x2));
++  return (x2 > 0.0 ? tanh(x) : tan(x)) / x;
++}
++
++/*
++ * surfaceWave() - propagation constant of the TM0 surface wave of the
++ * substrate being metallised on one side. A slot wave slower than this one
++ * doesn't radiate.
++ */
++double slotline::surfaceWave(double eps) {
++  const double k0 = 2.0 * pi * f / C0;
++  double low      = k0;
++  /* tangent has its first pole at pi/2 */
++  double high     = k0 * sqrt(eps);
++  const double kc = 0.5 * pi / h;
++  if (high * high - k0 * k0 > kc * kc) {
++    low = std::max(low, sqrt(high * high - kc * kc));
++  }
++
++  for (int i = 0; i < 100; i++) {
++    const double beta = 0.5 * (low + high);
++    const double g0   = sqrt(beta * beta - k0 * k0);
++    const double g1   = beta * beta - eps * k0 * k0;
++    if (eps * g0 + g1 * h * tanhc(g1 * h * h) < 0.0) {
++      low = beta;
++    } else {
++      high = beta;
++    }
++  }
++  return high;
++}
++
++/*
++ * susceptance() - susceptance per length of the slot for a wave with
++ * propagation constant beta, it is zero for a wave being able to propagate
++ *
++ * The transversal field in the slot is described by two, the longitudinal
++ * field by one basis function. All of them fulfil the edge condition. Only the
++ * first one contributes to the slot voltage, so the others can be eliminated.
++ */
++double slotline::susceptance(double beta, double eps, double width) {
++  /* nodes and weights of the Gauss-Legendre integration */
++  static const double node[]   = {-0.9061798459386640, -0.5384693101056831, 0.0,
++                                  0.5384693101056831, 0.9061798459386640};
++  static const double weight[] = {0.2369268850561891, 0.4786286704993665,
++                                  0.5688888888888889, 0.4786286704993665,
++                                  0.2369268850561891};
++
++  const double w       = 2.0 * pi * f;
++  const double k0      = w / C0;
++  const double we      = w * E0;
++  const double wm      = w * MU0;
++  const double a       = 0.5 * width;
++  const double g02     = beta * beta - k0 * k0;
++  const double g12     = beta * beta - eps * k0 * k0;
++  const double maxAlf  = std::max(60.0 * pi / a, 40.0 / h);
++  const double maxStep = 0.5 * pi / a;
++
++  double m00 = 0.0, m02 = 0.0, m22 = 0.0, m0z = 0.0, m2z = 0.0, mzz = 0.0;
++  double step = 0.05 * std::min(sqrt(g02), std::min(1.0 / h, 1.0 / a));
++  for (double start = 0.0; start < maxAlf;) {
++    for (int i = 0; i < 5; i++) {
++      const double alf  = start + 0.5 * step * (node[i] + 1.0);
++      const double rho2 = alf * alf + beta * beta;
++      const double g0   = sqrt(alf * alf + g02);
++      const double g1   = alf * alf + g12;
++      const double th   = h * tanhc(g1 * h * h);
++
++      /* admittances of air above and of substrate with air below */
++      const double tm0 = we / g0;
++      const double te0 = -g0 / wm;
++      const double ee  = eps * we;
++      const double tm  = tm0 + ee * (tm0 + ee * th) / (ee + tm0 * g1 * th);
++      const double te  = te0 + (te0 - g1 * th / wm) / (1.0 - wm * te0 * th);
++
++      const double yxx = (alf * alf * tm + beta * beta * te) / rho2;
++      const double yzz = (beta * beta * tm + alf * alf * te) / rho2;
++      const double yxz = alf * beta * (tm - te) / rho2;
++
++      const double z  = alf * a;
++      const double b0 = jn(0, z);
++      const double b2 = jn(2, z);
++      const double bz = b2 / z;
++      const double q  = 0.5 * step * weight[i] / pi;
++      m00 += q * yxx * b0 * b0;
++      m02 += q * yxx * b0 * b2;
++      m22 += q * yxx * b2 * b2;
++      m0z += q * yxz * b0 * bz;
++      m2z += q * yxz * b2 * bz;
++      mzz += q * yzz * bz * bz;
++    }
++    start += step;
++    step = std::min(1.3 * step, maxStep);
++    if (start + step > maxAlf && start < maxAlf) {
++      step = maxAlf - start + 1e-9 * maxAlf;
++    }
++  }
++
++  /* remaining part with asymptotic expression of the Bessel functions */
++  const double tail =
++      (we * (1.0 + eps) - 2.0 * beta * beta / wm) / (pi * pi * a * maxAlf);
++  m00 += tail;
++  m02 -= tail;
++  m22 += tail;
++
++  const double det = m22 * mzz - m2z * m2z;
++  return m00 -
++         (m02 * m02 * mzz - 2.0 * m02 * m0z * m2z + m0z * m0z * m22) / det;
++}
++
++/*
++ * propagation() - find propagation constant of the slot wave, returns zero if
++ * there isn't any
++ */
++double slotline::propagation(double eps, double width) {
++  const double k0 = 2.0 * pi * f / C0;
++  double low      = surfaceWave(eps) * (1.0 + 1e-9);
++  double high     = k0 * sqrt(eps);
++
++  if (!(susceptance(low, eps, width) > 0.0)) {
++    return 0.0;
++  }
++  for (int i = 0; i < 45; i++) {
++    const double beta = 0.5 * (low + high);
++    if (susceptance(beta, eps, width) > 0.0) {
++      low = beta;
++    } else {
++      high = beta;
++    }
++  }
++  return 0.5 * (low + high);
++}
++
++/*
++ * calculate() - effective dielectric constant and impedance of a slot
++ *
++ * A current source feeding an infinitely long line sees half of its
++ * characteristic impedance. According to the residue theorem this is the
++ * reciprocal derivative of the susceptance. The result is identical to the
++ * power-voltage definition of the impedance.
++ */
++bool slotline::calculate(double width) {
++  if (!(f > 0.0) || !(h > 0.0) || !(width > 0.0) || !(er > 1.0)) {
++    return false;
++  }
++  const double k0   = 2.0 * pi * f / C0;
++  const double beta = propagation(er, width);
++  if (!(beta > 0.0)) {
++    return false;
++  }
++  const double db = 1e-3 * std::min(beta - k0, k0 * sqrt(er) - beta);
++  const double slope =
++      (susceptance(beta + db, er, width) - susceptance(beta - db, er, width)) /
++      (2.0 * db);
++  Z0     = 2.0 / fabs(slope);
++  er_eff = (beta / k0) * (beta / k0);
++  return true;
++}
++
++/*
++ * conductorLosses() - losses in dB/m
++ *
++ * The integral of the squared current density is singular at the edges of a
++ * thin metal. So it is taken up to the distance according to:
++ *   L. Lewin, "A Method of Avoiding the Edge Current Divergence in
++ *   Perturbation Loss Calculations", IEEE Transactions on Microwave Theory
++ *   and Techniques, vol. 32, no. 7, pp. 717-719, July 1984.
++ */
++double slotline::conductorLosses() {
++  const double edge = std::max(t, 2.0 * skindepth) / (4.0 * pi * exp(pi));
++  const double rs   = 1.0 / (sigma * skindepth);
++  const double k    = sqrt(er_eff) / (pi * ZF0);
++  return NEPER_TO_DB * 2.0 * rs * Z0 * k * k * log(1.0 + s / edge) / s;
++}
++
++/*
++ * dielectricLosses() - losses in dB/m, first order perturbation
++ */
++double slotline::dielectricLosses() {
++  const double de = 1e-3 * (er - 1.0);
++  const double slope =
++      (propagation(er + de, s) - propagation(er - de, s)) / (2.0 * de);
++  return NEPER_TO_DB * er * tand * slope;
++}
++
++/*
++ * analyze() - analysis function
++ */
++void slotline::analyze() {
++  getProperties();
++
++  if (!calculate(s)) {
++    /* no bound wave */
++    Z0     = 0.0;
++    er_eff = 0.0;
++  }
++  /* electrical angle in radians */
++  ang_l = 2.0 * pi * f / C0 * sqrt(er_eff) * l;
++
++  setProperty("Z0", Z0, UNIT_RES, RES_OHM);
++  setProperty("Ang_l", ang_l, UNIT_ANG, ANG_RAD);
++
++  show_results();
++}
++
++/*
++ * synthesize() - synthesis function
++ *
++ * The impedance increases with slot width.
++ */
++int slotline::synthesize() {
++  getProperties();
++  const double target = Z0;
++
++  double low  = 1e-3 * h;
++  double high = low;
++  if (!(target > 0.0) || !calculate(low) || Z0 > target) {
++    return -1;
++  }
++  while (Z0 < target) {
++    low = high;
++    high *= 2.0;
++    if (!calculate(high)) {
++      return -1;
++    }
++  }
++  for (int i = 0; i < 30; i++) {
++    s = sqrt(low * high);
++    if (!calculate(s)) {
++      return -1;
++    }
++    if (Z0 < target) {
++      low = s;
++    } else {
++      high = s;
++    }
++  }
++
++  setProperty("S", s, UNIT_LENGTH, LENGTH_M);
++  /* calculate physical length */
++  l = ang_l * C0 / (2.0 * pi * f * sqrt(er_eff));
++  setProperty("L", l, UNIT_LENGTH, LENGTH_M);
++
++  show_results();
++  return 0;
++}
++
++/*
++ * show_results() - show results
++ */
++void slotline::show_results() {
++  const bool valid = er_eff > 0.0;
++  setResult(0, er_eff, "");
++  setResult(1, valid ? conductorLosses() * l : 0.0, "dB");
++  setResult(2, valid ? dielectricLosses() * l : 0.0, "dB");
++  setResult(3, convertProperty("T", skindepth, UNIT_LENGTH, LENGTH_M),
++            getUnit("T"));
++}
+diff --git a/qucs-transcalc/slotline.h b/qucs-transcalc/slotline.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..73d06677cf808ae7b85c615a0c22b18f77ed64db
+--- /dev/null
++++ b/qucs-transcalc/slotline.h
+@@ -0,0 +1,57 @@
++/*
++ * slotline.h - slotline class definition
++ *
++ * Copyright (C) 2026 Qucs-S contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this package; see the file COPYING.  If not, write to
++ * the Free Software Foundation, Inc., 51 Franklin Street - Fifth Floor,
++ * Boston, MA 02110-1301, USA.
++ *
++ */
++
++#ifndef __SLOTLINE_H
++#define __SLOTLINE_H
++
++#include "transline.h"
++
++class slotline : public transline {
++public:
++  slotline();
++  ~slotline();
++
++  void analyze();
++  int synthesize();
++
++private:
++  double er;     /* dielectric constant of the substrate */
++  double tand;   /* dielectric loss tangent */
++  double h;      /* height of substrate */
++  double t;      /* thickness of metal */
++  double s;      /* width of the slot */
++  double l;      /* length of the line */
++  double Z0;     /* characteristic impedance (power-voltage definition) */
++  double ang_l;  /* electrical length in angle */
++  double er_eff; /* effective dielectric constant */
++
++  void getProperties();
++  double surfaceWave(double);
++  double susceptance(double, double, double);
++  double propagation(double, double);
++  bool calculate(double);
++  double conductorLosses();
++  double dielectricLosses();
++  void show_results();
++};
++
++#endif /* __SLOTLINE_H */
